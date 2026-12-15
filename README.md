@@ -2,6 +2,8 @@
 
 Build one Xcode project in many git worktrees with one compilation cache.
 
+![Before: with plain xcodebuild, worktrees A, B and C each compile everything from zero. After: with super-build, A fills one shared compilation cache, and B and C read from it. Measured: A 21.4 s with 0 of 332 hits, B 11.7 s with 332 of 332 hits.](docs/before-after.svg)
+
 ## The problem
 
 Coding agents work in parallel, and each one needs its own git worktree. Xcode gives each worktree its own DerivedData. So every new worktree compiles the same source again from zero.

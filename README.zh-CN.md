@@ -2,6 +2,8 @@
 
 让同一个 Xcode 项目的多个 git worktree 共用一份编译缓存。[English](README.md)
 
+![之前：普通 xcodebuild，worktree A、B、C 各自从零编译全部代码。之后：super-build，A 写入一份共享编译缓存，B 和 C 从中读取。实测：A 21.4 秒，命中 0/332；B 11.7 秒，命中 332/332。](docs/before-after.zh-CN.svg)
+
 ## 问题
 
 多个编码 agent 同时工作时，每个都需要自己的 git worktree。Xcode 给每个 worktree 一份单独的 DerivedData，所以每个新 worktree 都要把同样的源码从头编译一遍。
