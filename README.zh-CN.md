@@ -60,7 +60,7 @@ super-build xcode test
 
 1. 所有 worktree 共用一个编译缓存，各有自己的 DerivedData。
 2. 在编译器看来，worktree 的路径是 `/^wt`，DerivedData 的路径是 `/^dd`。结果里显示真实路径。
-3. 只有全部宏和插件都来自锁定版本的远程包、这些包的文件没有被改动、而且构建设置和参数都确认安全时，才在 worktree 之间共享它们的二进制。本地包里有宏或插件，或者有任何不确定的地方，就留在各自的 worktree 里。`host_tools.reason` 说明原因。
+3. 只有全部宏和插件都来自锁定版本的远程包、这些包的目录里没有改动或多余的文件、而且构建设置和参数都确认安全时，才在 worktree 之间共享它们的二进制。本地包里有宏或插件，或者有任何不确定的地方，就留在各自的 worktree 里。`host_tools.reason` 说明原因。
 4. 同一个 worktree 同时只能有一个构建，第二个等 3 秒后以退出码 75 结束。不同 worktree 可以并行。
 
 ## 限制
@@ -75,7 +75,7 @@ super-build xcode test
 
 `.super-build.toml` 放在仓库根目录：默认 scheme、Xcode 版本、平台、构建设置和 SwiftPM。例子见 [README.md](README.md#config)。
 
-`build_settings` 里请只写普通值。带路径、`$`、`@` 或 `{{worktree}}` 的值也能用，但宏和插件的二进制就不再共享。super-build 每次构建都会传入 `SUPER_BUILD_WORKTREE`（worktree 的路径）：在 `Info.plist` 或 target 的设置里写 `$(SUPER_BUILD_WORKTREE)`，共享不受影响。
+`build_settings` 里只有不涉及文件的设置（例如 `SWIFT_VERSION`、`SWIFT_ACTIVE_COMPILATION_CONDITIONS`、`MARKETING_VERSION`、签名设置）并且是普通值时，宏和插件的二进制才会共享。其他设置，包括自定义名字的设置，以及带路径、`$`、`@` 或 `{{worktree}}` 的值也能用，但就不再共享；请把它们写到 Xcode 的 target 里。super-build 每次构建都会传入 `SUPER_BUILD_WORKTREE`（worktree 的路径）：在 `Info.plist` 或 target 的设置里写 `$(SUPER_BUILD_WORKTREE)`，共享不受影响。
 
 `~/.config/super-build/config.toml` 放你自己的磁盘上限（`[cache]`）和信任选项（`[trust]`）。项目配置不能设置这两项。优先级：命令行参数，`SUPER_BUILD_` 环境变量，用户配置，默认值。`super-build schema` 以 JSON 输出全部命令、参数、配置和错误码。
 

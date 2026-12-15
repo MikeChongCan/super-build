@@ -264,6 +264,13 @@ func TestRemoveRefusals(t *testing.T) {
 		}
 	})
 
+	t.Run("folder of the user in other case", func(t *testing.T) {
+		s := newStore(t, nil)
+		u := makeUnit(t, s, DerivedData, "a", "", 0)
+		s.userPaths[CAS] = filepath.Join(filepath.Dir(u.path), "A", "Mine") // Open refuses this
+		mustRefuse(t, s, u, nil, refuseUserPath, u.path)
+	})
+
 	t.Run("used after the inspection", func(t *testing.T) {
 		s := newStore(t, nil)
 		u := makeUnit(t, s, DerivedData, "a", "", time.Hour)
@@ -318,7 +325,7 @@ func TestOpenRejectsUserPathsInManagedFolders(t *testing.T) {
 	if err := os.Symlink(elsewhere, filepath.Join(root, "logs")); err != nil {
 		t.Fatal(err)
 	}
-	for _, p := range []string{"cache/cas/mine", "cache/dd/mine", "cache/trash", "cache/locks/x", "elsewhere/mine", "cache/host-tools"} {
+	for _, p := range []string{"cache/cas/mine", "cache/dd/mine", "cache/trash", "cache/locks/x", "elsewhere/mine", "cache/host-tools", "cache/DD/mine", "CACHE/Cas", "Cache/LOGS/x"} {
 		p = filepath.Join(dir, p)
 		for name, settings := range map[string]config.Settings{"dd": {DerivedData: p}, "cas": {CASPath: p}, "host tools": {HostToolsRoot: p}} {
 			settings.CacheRoot = root
@@ -327,6 +334,10 @@ func TestOpenRejectsUserPathsInManagedFolders(t *testing.T) {
 				t.Errorf("%s at %s: %v", name, p, err)
 			}
 		}
+	}
+	var e *model.Error
+	if _, err := Open(config.Settings{CacheRoot: root, CASPath: filepath.Join(dir, "Mine"), DerivedData: filepath.Join(dir, "mine", "x")}); !errors.As(err, &e) || e.Code != model.CodeCacheLayout {
+		t.Errorf("two folders that differ only in case: %v", err)
 	}
 	if _, err := Open(config.Settings{CacheRoot: root, CASPath: filepath.Join(root, "my-cas")}); err != nil {
 		t.Errorf("a folder of its own in the cache root: %v", err)
@@ -610,5 +621,19 @@ func TestStatus(t *testing.T) {
 	}
 	if !rep.CAS.Owned || rep.CAS.Bytes == 0 {
 		t.Errorf("cas: %+v", rep.CAS)
+	}
+}
+
+// On a case-insensitive volume, two spellings of a user path are one folder and need one lock.
+func TestUserPathLockIgnoresCase(t *testing.T) {
+	dir := paths.AbsReal(t.TempDir())
+	lockOf := func(name string) string {
+		s := newStore(t, func(c *config.Settings) {
+			c.CacheRoot, c.DerivedData = filepath.Join(dir, "cache"), filepath.Join(dir, name)
+		})
+		return s.lockFile(DerivedData, "unit")
+	}
+	if a, b := lockOf("Mine"), lockOf("mine"); a != b {
+		t.Errorf("two locks for one folder: %s and %s", a, b)
 	}
 }

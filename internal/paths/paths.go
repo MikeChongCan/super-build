@@ -2,6 +2,7 @@
 package paths
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 )
@@ -12,32 +13,60 @@ func AbsReal(p string) string {
 	if p == "" {
 		return ""
 	}
+	base, rest := split(p)
+	return filepath.Join(append([]string{base}, rest...)...)
+}
+
+// split returns the part of p that exists, without symlinks, and the names after it.
+func split(p string) (base string, rest []string) {
 	abs, err := filepath.Abs(p)
 	if err != nil {
 		abs = filepath.Clean(p)
 	}
-	rest := ""
 	for cur := abs; ; cur = filepath.Dir(cur) {
 		if resolved, err := filepath.EvalSymlinks(cur); err == nil {
-			return filepath.Join(resolved, rest)
+			return resolved, rest
 		}
 		if filepath.Dir(cur) == cur {
-			return abs
+			return abs, nil
 		}
-		rest = filepath.Join(filepath.Base(cur), rest)
+		rest = append([]string{filepath.Base(cur)}, rest...)
 	}
 }
 
-// IsSameOrAncestor reports whether dir is target or a folder above it.
+// IsSameOrAncestor reports whether dir is target or a folder above it. It compares the folders on
+// the disk and not their names, because most volumes of a Mac ignore case. Names that do not exist
+// yet are compared without case, also on a volume where case matters.
 func IsSameOrAncestor(dir, target string) bool {
 	if dir == "" || target == "" {
 		return false
 	}
-	dir, target = filepath.Clean(dir), filepath.Clean(target)
-	if dir == target || dir == string(filepath.Separator) {
+	dirBase, dirRest := split(dir)
+	base, rest := split(target)
+	if len(dirRest) > 0 {
+		// dir does not exist, so it can only be target or above it when both end in the same folder.
+		if len(dirRest) > len(rest) || !sameFile(dirBase, base) {
+			return false
+		}
+		return strings.EqualFold(filepath.Join(dirRest...), filepath.Join(rest[:len(dirRest)]...))
+	}
+	for cur := base; ; cur = filepath.Dir(cur) {
+		if sameFile(dirBase, cur) {
+			return true
+		}
+		if filepath.Dir(cur) == cur {
+			return false
+		}
+	}
+}
+
+func sameFile(a, b string) bool {
+	if a == b {
 		return true
 	}
-	return strings.HasPrefix(target, dir+string(filepath.Separator))
+	ia, errA := os.Stat(a)
+	ib, errB := os.Stat(b)
+	return errA == nil && errB == nil && os.SameFile(ia, ib)
 }
 
 // Spellings returns the names that macOS tools use for one real path. /var, /tmp and /etc are

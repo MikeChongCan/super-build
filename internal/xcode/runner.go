@@ -203,8 +203,12 @@ func (r *run) prepare(ctx context.Context) (err error) {
 			return err
 		}
 	}
-	if t.Platform == "" && req.DryRun {
+	if flag := packageFlag(req.ExtraArgs); t.Platform == "" && (req.DryRun || flag != "") {
 		e := model.Errorf(model.CodePlatform, "the platform is not known, and a dry run does not start xcodebuild to find it")
+		if flag != "" {
+			e = model.Errorf(model.CodePlatform, "the platform is not known, and super-build cannot look for it because that can resolve packages without %s", flag).
+				Steps("Pass --platform macos, ios-simulator or ios-device")
+		}
 		for _, p := range config.Platforms {
 			e.Candidates = append(e.Candidates, t.candidate(t.Scheme, p))
 		}
@@ -277,6 +281,20 @@ func (r *run) prepare(ctx context.Context) (err error) {
 	return nil
 }
 
+// packageFlag returns the first argument that says how to resolve packages.
+func packageFlag(args []string) string {
+	for _, a := range args {
+		if _, harmless := harmlessFlags[a]; harmless || !strings.HasPrefix(a, "-") {
+			continue
+		}
+		a, _, _ = strings.Cut(a, ":") // -only-testing:PackageTests is not such a flag
+		if strings.Contains(strings.ToLower(a), "package") || a == "-scmProvider" {
+			return a
+		}
+	}
+	return ""
+}
+
 // valueOr returns the flag, or the value of the settings when the flag was not given.
 func valueOr(flag *bool, setting bool) bool {
 	if flag != nil {
@@ -328,13 +346,13 @@ func (r *run) useHostTools(key string) {
 	r.cmd.onlyResolved = key != ""
 }
 
-func (r *run) getenv(name string) string {
+func (r *run) getenv(name string) (string, bool) {
 	for i := len(r.childEnv) - 1; i >= 0; i-- {
 		if v, ok := strings.CutPrefix(r.childEnv[i], name+"="); ok {
-			return v
+			return v, true
 		}
 	}
-	return ""
+	return "", false
 }
 
 func (r *run) inputs() hostToolInputs {
@@ -344,10 +362,24 @@ func (r *run) inputs() hostToolInputs {
 	}
 }
 
-// graph returns the package graph. It runs the resolve step only when a file changed since the last build.
+// verify checks the package checkouts and adds its time to the result.
+func (r *run) verify(ctx context.Context) string {
+	start := time.Now()
+	defer func() { r.res.Timing.PhasesMS["checkouts"] += time.Since(start).Milliseconds() }()
+	return verifyCheckouts(ctx, r.derivedData, r.childEnv)
+}
+
+// graph returns the package graph, read from verified checkouts. It runs the resolve step only when
+// a file changed since the last build.
 func (r *run) graph(ctx context.Context, log io.Writer) (packageGraph, error) {
 	print := fingerprint(r.target, r.sel, r.derivedData, r.getenv)
 	if rec, ok := readRecord(r.derivedData); ok && print != "" && rec.Fingerprint == print {
+		if rec.Graph.Empty || rec.Graph.Unproven != "" {
+			return rec.Graph, nil
+		}
+		if reason := r.verify(ctx); reason != "" {
+			return packageGraph{Unproven: reason}, nil
+		}
 		return rec.Graph, nil
 	}
 	if !r.req.builds() || r.req.DryRun {
@@ -367,8 +399,17 @@ func (r *run) graph(ctx context.Context, log io.Writer) (packageGraph, error) {
 		// The build step resolves again and reports the exact error.
 		return unproven("the packages could not be resolved"), nil
 	}
+	// The graph is only true for the files that it was read from. So the checkouts must be clean
+	// before and after, and the fingerprint is from before: a later change makes the record old.
+	print = fingerprint(r.target, r.sel, r.derivedData, r.getenv)
+	if reason := r.verify(ctx); reason != "" {
+		return packageGraph{Unproven: reason}, nil
+	}
 	g := readGraph(ctx, r.target, r.derivedData, dumpWith(r.sel, r.childEnv))
-	if print = fingerprint(r.target, r.sel, r.derivedData, r.getenv); print != "" && ctx.Err() == nil {
+	if reason := r.verify(ctx); reason != "" {
+		return packageGraph{Unproven: reason}, nil
+	}
+	if print != "" && ctx.Err() == nil {
 		if err := writeRecord(r.derivedData, packageRecord{print, g}); err != nil {
 			return g, err
 		}
@@ -391,12 +432,6 @@ func (r *run) decideHostTools(ctx context.Context, log io.Writer) (model.HostToo
 	}
 	info, key := in.decide(g)
 	if key != "" {
-		start := time.Now()
-		reason := verifyCheckouts(ctx, r.derivedData, r.childEnv)
-		r.res.Timing.PhasesMS["checkouts"] = time.Since(start).Milliseconds()
-		if reason != "" {
-			return isolated(reason), "", nil
-		}
 		info.Dir = r.env.Store.Path(cache.HostTools, key)
 	}
 	return info, key, nil

@@ -19,31 +19,11 @@ import (
 	"github.com/MikeChongCan/super-build/internal/proc"
 )
 
-type JobState string
-
-const (
-	JobRunning   JobState = "running"
-	JobCompleted JobState = "completed"
-	JobFailed    JobState = "failed"
-	JobCancelled JobState = "cancelled"
-)
-
-type JobSnapshot struct {
-	JobID      string        `json:"job_id"`
-	Tool       string        `json:"tool"`
-	State      JobState      `json:"state"`
-	StartedAt  string        `json:"started_at"`
-	FinishedAt string        `json:"finished_at,omitempty"`
-	DurationMS int64         `json:"duration_ms"`
-	Result     *model.Result `json:"result,omitempty"`
-	Error      string        `json:"error,omitempty"`
-}
-
 type managedJob struct {
 	mu          sync.Mutex
 	id          string
 	tool        string
-	state       JobState
+	state       model.JobState
 	startedAt   time.Time
 	finishedAt  time.Time
 	pid         int
@@ -54,10 +34,10 @@ type managedJob struct {
 	done        chan struct{}
 }
 
-func (j *managedJob) snapshot() JobSnapshot {
+func (j *managedJob) snapshot() model.JobSnapshot {
 	j.mu.Lock()
 	defer j.mu.Unlock()
-	snap := JobSnapshot{
+	snap := model.JobSnapshot{
 		JobID:     j.id,
 		Tool:      j.tool,
 		State:     j.state,
@@ -93,11 +73,11 @@ func newJobID() string {
 }
 
 // Start runs execPath with argv in its own process group.
-func (jm *JobManager) Start(tool, execPath string, argv []string, env []string) (JobSnapshot, error) {
+func (jm *JobManager) Start(tool, execPath string, argv []string, env []string) (model.JobSnapshot, error) {
 	jm.mu.Lock() // until the job is in the list, so CancelAll sees every child
 	defer jm.mu.Unlock()
 	if jm.closed {
-		return JobSnapshot{}, errors.New("the MCP server is closing")
+		return model.JobSnapshot{}, errors.New("the MCP server is closing")
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cmd := exec.Command(execPath, argv...)
@@ -112,13 +92,13 @@ func (jm *JobManager) Start(tool, execPath string, argv []string, env []string) 
 
 	if err := cmd.Start(); err != nil {
 		cancel()
-		return JobSnapshot{}, fmt.Errorf("start child %s for %s: %w", execPath, tool, err)
+		return model.JobSnapshot{}, fmt.Errorf("start child %s for %s: %w", execPath, tool, err)
 	}
 
 	job := &managedJob{
 		id:        newJobID(),
 		tool:      tool,
-		state:     JobRunning,
+		state:     model.JobRunning,
 		startedAt: time.Now(),
 		pid:       cmd.Process.Pid,
 		cancel:    cancel,
@@ -137,11 +117,9 @@ func (jm *JobManager) Start(tool, execPath string, argv []string, env []string) 
 		}()
 
 		var waitErr error
-		cancelled := false
 		select {
 		case waitErr = <-waitCh:
 		case <-ctx.Done():
-			cancelled = true
 			// The CLI child stops its own build processes and then releases its locks. A SIGKILL
 			// would leave those processes running, so wait for as long as it needs.
 			waitErr = proc.TerminateChildAndWait(job.pid, waitCh)
@@ -163,16 +141,16 @@ func (jm *JobManager) Start(tool, execPath string, argv []string, env []string) 
 		job.finishedAt = time.Now()
 		job.childSignal = childSig
 		job.result = res
-		if cancelled || job.state == JobCancelled {
-			job.state = JobCancelled
+		if job.state == model.JobCancelling {
+			job.state = model.JobCancelled
 			if res.ExitCode == 0 {
 				res.ExitCode = 130
 				res.Fail(model.Errorf(model.CodeCancelled, "the job was cancelled"))
 			}
 		} else if res.OK && waitErr == nil {
-			job.state = JobCompleted
+			job.state = model.JobCompleted
 		} else {
-			job.state = JobFailed
+			job.state = model.JobFailed
 			if res.Message != "" {
 				job.errMsg = res.Message
 			} else if waitErr != nil {
@@ -185,12 +163,12 @@ func (jm *JobManager) Start(tool, execPath string, argv []string, env []string) 
 	return job.snapshot(), nil
 }
 
-func (jm *JobManager) Status(jobID string) (JobSnapshot, bool) {
+func (jm *JobManager) Status(jobID string) (model.JobSnapshot, bool) {
 	jm.mu.Lock()
 	job, ok := jm.jobs[jobID]
 	jm.mu.Unlock()
 	if !ok {
-		return JobSnapshot{}, false
+		return model.JobSnapshot{}, false
 	}
 	return job.snapshot(), true
 }
@@ -198,8 +176,8 @@ func (jm *JobManager) Status(jobID string) (JobSnapshot, bool) {
 // stop cancels a job and waits until its child ended. For a job that ended it does nothing.
 func (j *managedJob) stop() {
 	j.mu.Lock()
-	if j.state == JobRunning {
-		j.state = JobCancelled
+	if j.state == model.JobRunning {
+		j.state = model.JobCancelling
 	}
 	j.mu.Unlock()
 	j.cancel()
@@ -207,12 +185,12 @@ func (j *managedJob) stop() {
 }
 
 // Cancel stops a job. Every call waits for the child, also when another call cancelled the job.
-func (jm *JobManager) Cancel(jobID string) (JobSnapshot, bool) {
+func (jm *JobManager) Cancel(jobID string) (model.JobSnapshot, bool) {
 	jm.mu.Lock()
 	job, ok := jm.jobs[jobID]
 	jm.mu.Unlock()
 	if !ok {
-		return JobSnapshot{}, false
+		return model.JobSnapshot{}, false
 	}
 	job.stop()
 	return job.snapshot(), true

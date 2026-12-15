@@ -937,3 +937,43 @@ exit 1
 		}
 	})
 }
+
+// The time limit ends the log, and the app must stop all the same. A simulator that does not
+// answer must not hold the command.
+func TestStopAfterATimeLimit(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name, text string, mode os.FileMode) {
+		t.Helper()
+		path := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), mode); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("App.app/Info.plist", `<?xml version="1.0"?><plist version="1.0"><dict><key>CFBundleIdentifier</key><string>com.example.App</string></dict></plist>`, 0o644)
+	write("bin/xcrun", `#!/bin/sh
+case "$2" in
+list) echo '{"devices":{"com.apple.CoreSimulator.SimRuntime.iOS-26-0":[{"udid":"SIM-1","name":"iPhone","state":"Booted","isAvailable":true}]}}' ;;
+launch) echo "com.example.App: 4242" ;;
+spawn) exec sleep 30 ;;
+terminate) echo "$*" > "$TRACE"; exec sleep 30 ;;
+esac
+`, 0o755)
+	t.Setenv("PATH", filepath.Join(dir, "bin")+":"+os.Getenv("PATH"))
+	t.Setenv("TRACE", filepath.Join(dir, "trace"))
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	old := cleanupLimit
+	cleanupLimit = 500 * time.Millisecond
+	defer func() { cleanupLimit = old }()
+	start := time.Now()
+	info, err := LaunchIOSSimulator(ctx, xcode.LaunchRequest{AppPath: filepath.Join(dir, "App.app"), Device: "SIM-1", LogDurationSec: 20, StopAfter: true})
+	if took := time.Since(start); err != nil || info.Stopped || took > 10*time.Second {
+		t.Errorf("%+v, %v after %s", info, err, took)
+	}
+	if data, _ := os.ReadFile(filepath.Join(dir, "trace")); !strings.Contains(string(data), "terminate SIM-1 com.example.App") {
+		t.Errorf("the app was not stopped: %q", data)
+	}
+}

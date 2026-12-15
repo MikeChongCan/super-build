@@ -277,6 +277,9 @@ func TestSchema(t *testing.T) {
 		Result    struct {
 			Properties map[string]any `json:"properties"`
 		} `json:"result_schema"`
+		Job struct {
+			Properties map[string]any `json:"properties"`
+		} `json:"job_schema"`
 		Project struct {
 			Properties map[string]any `json:"properties"`
 		} `json:"project_config_schema"`
@@ -296,7 +299,7 @@ func TestSchema(t *testing.T) {
 			t.Errorf("%s is missing in %v", want, usages)
 		}
 	}
-	for key, properties := range map[string]map[string]any{"next_steps": d.Result.Properties, "default_scheme": d.Project.Properties, "trust": d.User.Properties} {
+	for key, properties := range map[string]map[string]any{"next_steps": d.Result.Properties, "state": d.Job.Properties, "default_scheme": d.Project.Properties, "trust": d.User.Properties} {
 		if properties[key] == nil {
 			t.Errorf("%s is missing in its schema", key)
 		}

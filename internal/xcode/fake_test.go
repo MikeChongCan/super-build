@@ -80,6 +80,8 @@ case " $* " in
       mkdir -p "$dd/SourcePackages/checkouts"
       cp "$FAKE_STATE" "$dd/SourcePackages/workspace-state.json"
       git -C / clone -q "$FAKE_REMOTE" "$dd/SourcePackages/checkouts/remote" || exit 1
+      mkdir -p "$dd/SourcePackages/checkouts/remote/.swiftpm/xcode" # the real one does this too
+      [ -z "$FAKE_DIRTY" ] || echo "// changed" >> "$dd/SourcePackages/checkouts/remote/Package.swift"
     fi
     exit 0 ;;
 esac
@@ -141,6 +143,7 @@ func (f *fixture) useRemotePackage() {
 	f.t.Helper()
 	repo := filepath.Join(f.tmp, "remote")
 	write(f.t, filepath.Join(repo, "Package.swift"), `let package = Package(name: "remote")`)
+	write(f.t, filepath.Join(repo, ".gitignore"), "/.swiftpm\n*.generated.swift\n")
 	var out []byte
 	for _, args := range [][]string{{"init", "-q"}, {"add", "-A"}, {"-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "commit", "-qm", "x"}, {"rev-parse", "HEAD"}} {
 		cmd := exec.Command("git", append([]string{"-C", repo}, args...)...)

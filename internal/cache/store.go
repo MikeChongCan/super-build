@@ -104,7 +104,9 @@ func (s *Store) Path(k Kind, name string) string {
 func (s *Store) lockFile(k Kind, name string) string {
 	id := string(k) + "-" + name
 	if s.userPaths[k] != "" {
-		sum := sha256.Sum256([]byte(s.Path(k, name)))
+		// Without case, because most Mac volumes ignore it. Two folders that differ only in case
+		// then share a lock, which is safe.
+		sum := sha256.Sum256([]byte(strings.ToLower(paths.AbsReal(s.Path(k, name)))))
 		id = "path-" + hex.EncodeToString(sum[:8])
 	}
 	return filepath.Join(s.Root, string(locks), id+".lock")

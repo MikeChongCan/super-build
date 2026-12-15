@@ -147,17 +147,17 @@ func TestFingerprint(t *testing.T) {
 	write(t, filepath.Join(f.local.location, "Package.swift"), `Context.environment["LOCAL_FLAG"]`)
 	vars := map[string]string{}
 	print := func() string {
-		return fingerprint(f.target, Selection{Build: "1"}, f.dd, func(name string) string { return vars[name] })
+		return fingerprint(f.target, Selection{Build: "1"}, f.dd, env(vars))
 	}
 	last := print()
 	if last == "" || last != print() {
 		t.Fatal("the fingerprint is not stable")
 	}
 	for name, change := range map[string]func(){
-		"environment": func() { vars["LOCAL_FLAG"] = "1" },
-		"manifest":    func() { write(t, filepath.Join(f.local.location, "Package@swift-6.swift"), "// new") },
-		"project":     func() { write(t, filepath.Join(f.target.Path, "project.pbxproj"), "{ objects = { }; }") },
-		"resolved":    func() { write(t, resolvedPath(f.target.Container), pinsJSON("remote", "new")) },
+		"presence of a variable": func() { vars["LOCAL_FLAG"] = "" },
+		"manifest":               func() { write(t, filepath.Join(f.local.location, "Package@swift-6.swift"), "// new") },
+		"project":                func() { write(t, filepath.Join(f.target.Path, "project.pbxproj"), "{ objects = { }; }") },
+		"resolved":               func() { write(t, resolvedPath(f.target.Container), pinsJSON("remote", "new")) },
 	} {
 		change()
 		if next := print(); next == last {
@@ -166,16 +166,24 @@ func TestFingerprint(t *testing.T) {
 			last = next
 		}
 	}
+	vars["LOCAL_FLAG"] = "1"
+	if print() == last {
+		t.Error("a change of the environment did not change the fingerprint")
+	}
 	write(t, filepath.Join(f.target.Path, "project.pbxproj"), `{ lastKnownFileType = "wrapper.pb-project"; }`)
 	if print() != "" {
 		t.Error("a nested project must force a new resolve step")
 	}
 }
 
+func env(vars map[string]string) func(string) (string, bool) {
+	return func(name string) (string, bool) { v, ok := vars[name]; return v, ok }
+}
+
 func inputs() hostToolInputs {
 	return hostToolInputs{
 		sel: Selection{Build: "27C47"}, platform: "macos", configuration: "Debug",
-		getenv: func(string) string { return "" },
+		getenv: env(nil),
 	}
 }
 
@@ -194,29 +202,37 @@ func TestBlockedBy(t *testing.T) {
 		"prefix_mapping":    {func(in *hostToolInputs) { in.scheme.PrefixMapping = &off }, "prefix_mapping"},
 		"unknown Xcode":     {func(in *hostToolInputs) { in.sel.Build = "" }, "Xcode build number"},
 		"xcconfig variable": {func(in *hostToolInputs) {
-			in.getenv = func(n string) string { return map[string]string{"XCODE_XCCONFIG_FILE": "x"}[n] }
+			in.getenv = env(map[string]string{"XCODE_XCCONFIG_FILE": "x"})
 		}, "XCODE_XCCONFIG_FILE"},
-		"xcconfig argument":     {extra("-xcconfig", "x"), "-xcconfig"},
-		"package path":          {extra("-clonedSourcePackagesDirPath", "x"), "-clonedSourcePackagesDirPath"},
-		"resolved file only":    {extra("-onlyUsePackageVersionsFromResolvedFile"), "-onlyUsePackageVersionsFromResolvedFile"},
-		"unknown flag":          {extra("-enableAddressSanitizer", "YES"), "-enableAddressSanitizer"},
-		"second action":         {extra("clean"), "clean"},
-		"flag as a value":       {extra("-jobs", "-xcconfig"), "-jobs"},
-		"missing value":         {extra("-resultBundlePath"), "-resultBundlePath"},
-		"harmless flags":        {extra("-quiet", "-jobs", "4", "-resultBundlePath", "/tmp/r.xcresult", "-parallelizeTargets", "-hideShellScriptEnvironment", "-only-testing:A/B", "-parallel-testing-enabled", "NO"), ""},
-		"plain argument":        {extra("SWIFT_VERSION=6", "GCC_OPTIMIZATION_LEVEL[arch=arm64]=0"), ""},
-		"argument with a path":  {extra("OTHER_CFLAGS[arch=arm64]=-I/x"), "OTHER_CFLAGS"},
-		"argument with a macro": {extra("OTHER_CFLAGS=$(X)"), "OTHER_CFLAGS"},
-		"response file":         {extra("OTHER_SWIFT_FLAGS=@flags"), "OTHER_SWIFT_FLAGS"},
-		"linker argument":       {extra("ALTERNATE_LINKER_PATH=x"), "ALTERNATE_LINKER_PATH"},
-		"own argument":          {extra("SWIFT_ENABLE_PREFIX_MAPPING=NO"), "SWIFT_ENABLE_PREFIX_MAPPING"},
-		"search path setting":   {settings(map[string]string{"SWIFT_INCLUDE_PATHS": "x"}), "SWIFT_INCLUDE_PATHS"},
-		"conditional setting":   {settings(map[string]string{"SWIFT_INCLUDE_PATHS[sdk=macosx*]": "x"}), "SWIFT_INCLUDE_PATHS"},
-		"worktree path":         {settings(map[string]string{"MY_PROJECT_PRIVATE_ROOT": "{{worktree}}"}), "$(SUPER_BUILD_WORKTREE)"},
-		"other template":        {settings(map[string]string{"MY_PROJECT_PRIVATE_ROOT": "{{derived_data}}"}), "MY_PROJECT_PRIVATE_ROOT"},
-		"absolute path":         {settings(map[string]string{"HEADER_SEARCH_PATHS": "/opt/include"}), "HEADER_SEARCH_PATHS"},
-		"other setting":         {settings(map[string]string{"MY_FLAGS": "$(OTHER)"}), "MY_FLAGS"},
-		"plain setting":         {settings(map[string]string{"OTHER_SWIFT_FLAGS": "-DX"}), ""},
+		"empty xcconfig from the environment": {func(in *hostToolInputs) {
+			in.getenv = env(map[string]string{"XCODE_XCCONFIG_FILE": ""})
+		}, "XCODE_XCCONFIG_FILE"},
+		"xcconfig argument":      {extra("-xcconfig", "x"), "-xcconfig"},
+		"package path":           {extra("-clonedSourcePackagesDirPath", "x"), "-clonedSourcePackagesDirPath"},
+		"resolved file only":     {extra("-onlyUsePackageVersionsFromResolvedFile"), "-onlyUsePackageVersionsFromResolvedFile"},
+		"unknown flag":           {extra("-enableAddressSanitizer", "YES"), "-enableAddressSanitizer"},
+		"second action":          {extra("clean"), "clean"},
+		"flag as a value":        {extra("-jobs", "-xcconfig"), "-jobs"},
+		"missing value":          {extra("-resultBundlePath"), "-resultBundlePath"},
+		"harmless flags":         {extra("-quiet", "-jobs", "4", "-resultBundlePath", "/tmp/r.xcresult", "-parallelizeTargets", "-hideShellScriptEnvironment", "-only-testing:A/B", "-parallel-testing-enabled", "NO"), ""},
+		"plain argument":         {extra("SWIFT_VERSION=6", "GCC_OPTIMIZATION_LEVEL[arch=arm64]=0", "MACOSX_DEPLOYMENT_TARGET=15.0", "SWIFT_UPCOMING_FEATURE_EXISTENTIAL_ANY=YES"), ""},
+		"argument with a path":   {extra("OTHER_CFLAGS[arch=arm64]=-I/x"), "OTHER_CFLAGS"},
+		"argument with a macro":  {extra("OTHER_CFLAGS=$(X)"), "OTHER_CFLAGS"},
+		"response file":          {extra("OTHER_SWIFT_FLAGS=@flags"), "OTHER_SWIFT_FLAGS"},
+		"linker argument":        {extra("ALTERNATE_LINKER_PATH=x"), "ALTERNATE_LINKER_PATH"},
+		"own argument":           {extra("SWIFT_ENABLE_PREFIX_MAPPING=NO"), "SWIFT_ENABLE_PREFIX_MAPPING"},
+		"search path setting":    {settings(map[string]string{"SWIFT_INCLUDE_PATHS": "x"}), "SWIFT_INCLUDE_PATHS"},
+		"conditional setting":    {settings(map[string]string{"SWIFT_INCLUDE_PATHS[sdk=macosx*]": "x"}), "SWIFT_INCLUDE_PATHS"},
+		"worktree path":          {settings(map[string]string{"MY_PROJECT_PRIVATE_ROOT": "{{worktree}}"}), "$(SUPER_BUILD_WORKTREE)"},
+		"other template":         {settings(map[string]string{"MY_PROJECT_PRIVATE_ROOT": "{{derived_data}}"}), "MY_PROJECT_PRIVATE_ROOT"},
+		"absolute path":          {settings(map[string]string{"HEADER_SEARCH_PATHS": "/opt/include"}), "HEADER_SEARCH_PATHS"},
+		"other setting":          {settings(map[string]string{"MY_FLAGS": "$(OTHER)"}), "MY_FLAGS"},
+		"plain setting":          {settings(map[string]string{"SWIFT_ACTIVE_COMPILATION_CONDITIONS": "DEBUG BETA", "MARKETING_VERSION": "2.0"}), ""},
+		"path in a safe setting": {settings(map[string]string{"GCC_PREPROCESSOR_DEFINITIONS": "X=$(Y)"}), "GCC_PREPROCESSOR_DEFINITIONS"},
+		"compiler flags":         {settings(map[string]string{"OTHER_SWIFT_FLAGS": "-DX"}), "OTHER_SWIFT_FLAGS"},
+		"file in the worktree":   {settings(map[string]string{"GCC_PREFIX_HEADER": "App.pch"}), "GCC_PREFIX_HEADER"},
+		"module map":             {extra("MODULEMAP_FILE=module.modulemap"), "MODULEMAP_FILE"},
+		"unknown setting":        {settings(map[string]string{"MY_APP_CHANNEL": "beta"}), "in the Xcode target"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			in := inputs()
@@ -241,14 +257,22 @@ func TestHostToolsKey(t *testing.T) {
 		"Xcode":         func(in *hostToolInputs, _ *packageGraph) { in.sel.Build = "27C48" },
 		"platform":      func(in *hostToolInputs, _ *packageGraph) { in.platform = config.PlatformIOSSimulator },
 		"configuration": func(in *hostToolInputs, _ *packageGraph) { in.configuration = "Release" },
-		"setting":       func(in *hostToolInputs, _ *packageGraph) { in.scheme.BuildSettings = map[string]string{"A": "1"} },
-		"argument":      func(in *hostToolInputs, _ *packageGraph) { in.extraArgs = []string{"A=2"} },
+		"setting": func(in *hostToolInputs, _ *packageGraph) {
+			in.scheme.BuildSettings = map[string]string{"SWIFT_VERSION": "5"}
+		},
+		"argument": func(in *hostToolInputs, _ *packageGraph) { in.extraArgs = []string{"SWIFT_VERSION=6"} },
 		"variable": func(in *hostToolInputs, _ *packageGraph) {
-			in.getenv = func(n string) string { return map[string]string{"FLAG": "1"}[n] }
+			in.getenv = env(map[string]string{"FLAG": "1"})
 		},
 		"destination": func(in *hostToolInputs, _ *packageGraph) { in.destination = "platform=macOS,arch=x86_64" },
+		"empty variable": func(in *hostToolInputs, _ *packageGraph) {
+			in.getenv = env(map[string]string{"FLAG": ""})
+		},
+		"empty toolchain": func(in *hostToolInputs, _ *packageGraph) {
+			in.getenv = env(map[string]string{"TOOLCHAINS": ""})
+		},
 		"toolchain": func(in *hostToolInputs, _ *packageGraph) {
-			in.getenv = func(n string) string { return map[string]string{"TOOLCHAINS": "swift"}[n] }
+			in.getenv = env(map[string]string{"TOOLCHAINS": "swift"})
 		},
 	} {
 		in, graph := inputs(), g
@@ -260,7 +284,7 @@ func TestHostToolsKey(t *testing.T) {
 		seen[key] = name
 	}
 	in := inputs()
-	in.getenv = func(n string) string { return map[string]string{"UNRELATED": "1"}[n] }
+	in.getenv = env(map[string]string{"UNRELATED": "1"})
 	if in.key(g) != base {
 		t.Error("an unrelated variable changed the key")
 	}
@@ -299,7 +323,7 @@ func TestManifestsThatReadTheMac(t *testing.T) {
 			}
 			f = newGraphFixture(t)
 			write(t, filepath.Join(f.local.location, "Package.swift"), text)
-			if got := fingerprint(f.target, Selection{Build: "1"}, f.dd, func(string) string { return "" }); got != "" {
+			if got := fingerprint(f.target, Selection{Build: "1"}, f.dd, env(nil)); got != "" {
 				t.Errorf("local package: fingerprint %q", got)
 			}
 		})
@@ -314,19 +338,73 @@ func TestManifestsThatReadTheMac(t *testing.T) {
 
 func TestManifestInputs(t *testing.T) {
 	const helper = "func has(_ name: String) -> Bool {\n  return ProcessInfo.processInfo.environment[name] != nil\n}\n"
-	for name, tc := range map[string]struct{ text, names, unknown string }{
-		"swift-syntax":            {helper + `var a: Bool { has("B") }; var c: Bool { has("A") }`, "A B", ""},
-		"helper with a variable":  {helper + `has("A"); has(x)`, "", "has"},
-		"helper as a value":       {helper + `["A"].filter(has)`, "", "has"},
-		"helper with another key": {strings.Replace(helper, "[name]", "[other]", 1), "", "has"},
-		"comment":                 {"  // the CI environment\n/// getenv", "", ""},
-		"comment ends":            {"/*\n// */ getenv(x)", "", "getenv"},
-		"comment after code":      {`let url = "https://x"; getenv(x)`, "", "getenv"},
-		"array":                   {"a.append(contentsOf: [1])", "", ""},
-		"array from a file":       {"a.append(contentsOf: try String(contentsOf: x))", "", "contentsOf"},
+	for name, tc := range map[string]struct {
+		text, names string
+		proven      bool
+	}{
+		"swift-syntax helper":     {helper + `var a: Bool { has("B") }; var c: Bool { has("A") }`, "A B", true},
+		"helper with a variable":  {helper + `let x = "A"; has(x)`, "", false},
+		"helper as a value":       {helper + `["A"].filter(has)`, "", false},
+		"helper with another key": {strings.Replace(helper, "[name]", "[other]", 1), "", false},
+		"usual manifest": {`// swift-tools-version: 6.0
+import CompilerPluginSupport
+import PackageDescription
+/* old /* nested */ getenv("X") */
+let settings: [SwiftSetting] = [.enableUpcomingFeature("ExistentialAny"), .define("DEBUG", .when(configuration: .debug))]
+extension Target { static func core(_ name: String, extra: [Target.Dependency] = []) -> Target {
+  .target(name: "Core\(name)", dependencies: ["Base"] + extra, swiftSettings: settings) } }
+let package = Package(
+  name: "p", platforms: [.macOS(.v13), .custom("x", versionString: "1.0")],
+  products: [.library(name: "P", targets: ["P"])],
+  dependencies: [.package(url: "https://example.com/getenv", from: "1.2.3")],
+  targets: [.core("A"), .macro(name: "M", dependencies: [.product(name: "SwiftSyntax", package: "swift-syntax")])]
+)
+#if canImport(Darwin)
+for target in package.targets where target.type != .system { target.swiftSettings = (target.swiftSettings ?? []) + settings }
+#endif
+package.targets.append(contentsOf: package.targets.filter { t in t.name.hasPrefix("x") }.map { .target(name: $0.name + "2") })
+if Context.environment["LOCAL"] == nil { package.dependencies += [.package(path: "../x")] }
+`, "LOCAL", true},
+		"name in a string":     {`let x = "FileManager.default"`, "", true},
+		"raw string":           {`let x = #"a "quoted" \(getenv) "#`, "", true},
+		"text block":           {"let x = \"\"\"\n a \"b\" // c\n\"\"\"", "", true},
+		"code in a string":     {`let x = "\(getenv("A"))"`, "", false},
+		"code in a raw string": {`let x = #"\#(getenv("A"))"#`, "", false},
+		"code in a text block": {"let x = \"\"\"\n// \\(getenv(\"A\"))\n\"\"\"", "", false},
+		"open string":          {`let x = "a`, "", false},
+		"code after a comment": {"/* // */ let y = getenv", "", false},
+		"function as a value":  {`let f = getenv`, "", false},
+		"C function":           {`let f = fopen("/etc/hosts", "r")`, "", false},
+		"C attribute":          {`@_silgen_name("getenv") func read(_ n: String) -> Int`, "", false},
+		"C library":            {`import Musl`, "", false},
+		"part of a library":    {`import struct Foundation.URL`, "", false},
+		"system type":          {`let h = URL(fileURLWithPath: ".")`, "", false},
+		"module name":          {`let h = Foundation.Process()`, "", false},
+		"type alias":           {`typealias P = Process; P()`, "", false},
+		"user name":            {`let n = NSUserName()`, "", false},
+		"arguments":            {`let a = CommandLine.arguments`, "", false},
+		"package folder":       {`let d = Context.packageDirectory`, "", false},
+		"enum, tuple, module": {`enum K { case a case b
+  case c, d }
+func k(_ x: K) -> Bool { switch x { case .a, .b: return true; case .c, .d: return false } }
+let p: (url: String, limit: Int) = ("x", 1); print(p.limit)
+let t: PackageDescription.Target.Dependency = "x"`, "", true},
+		"function in a pattern": {`switch 1 { case getenv: print("x"); default: break }`, "", false},
+		"folder by module":      {`let d = PackageDescription.Context.packageDirectory`, "", false},
+		"git state":             {`let d = Context.gitInformation`, "", false},
+		"file in a string":      {`let s = try String(contentsOfFile: "x")`, "", false},
+		"file by inference":     {`let s: String = try .init(contentsOfFile: "x")`, "", false},
+		"file through an alias": {`typealias S = String; let s = try S(contentsOfFile: "x")`, "", false},
+		"write a file":          {`try "x".write(toFile: "y", atomically: true, encoding: .utf8)`, "", false},
+		"random":                {`let b = Bool.random()`, "", false},
+		"file name":             {`let f = #filePath`, "", false},
+		"unknown default":       {`func f(c: BuildConfiguration) { switch c { case .debug: print("d") @unknown default: print("x") } }`, "", true},
+		"system version":        {`if #available(macOS 15, *) { print("x") }`, "", false},
+		"insert":                {`var a = [1]; a.insert(contentsOf: [2], at: 0)`, "", true},
+		"append a file":         {`var a = ""; a.append(contentsOf: try String(contentsOf: x))`, "", false},
 	} {
 		names, unknown := manifestInputs(tc.text)
-		if strings.Join(names, " ") != tc.names || unknown != tc.unknown {
+		if strings.Join(names, " ") != tc.names || (unknown == "") != tc.proven {
 			t.Errorf("%s: %q, unknown %q", name, names, unknown)
 		}
 	}

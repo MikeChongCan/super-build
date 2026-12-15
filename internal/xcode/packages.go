@@ -12,7 +12,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -42,7 +41,7 @@ type packageRecord struct {
 const recordFile = "super-build-packages.json"
 
 // graphRules changes when readGraph decides in another way, so old records are not used.
-const graphRules = "2"
+const graphRules = "4"
 
 func readRecord(derivedData string) (packageRecord, bool) {
 	var r packageRecord
@@ -92,6 +91,11 @@ type stateDependency struct {
 	Subpath string `json:"subpath"`
 }
 
+// pinned reports whether the package is a git checkout of an exact revision.
+func (d stateDependency) pinned() bool {
+	return d.PackageRef.Kind == "remoteSourceControl" && d.State.Name == "sourceControlCheckout" && d.State.CheckoutState.Revision != ""
+}
+
 // stateVersion is the only format of workspace-state.json that this code understands.
 const stateVersion = 7
 
@@ -134,7 +138,7 @@ func projectsOf(c Container) []string {
 
 // fingerprint covers every file that can change the package graph. It returns "" when it cannot
 // see all of them, and then the packages must be resolved again.
-func fingerprint(t Target, sel Selection, derivedData string, getenv func(string) string) string {
+func fingerprint(t Target, sel Selection, derivedData string, getenv func(string) (string, bool)) string {
 	h := sha256.New()
 	add := func(parts ...string) {
 		for _, p := range parts {
@@ -166,7 +170,7 @@ func fingerprint(t Target, sel Selection, derivedData string, getenv func(string
 					return ""
 				}
 				for _, name := range names {
-					add(name, getenv(name))
+					add(envParts(getenv, name)...)
 				}
 			}
 		}
@@ -180,51 +184,6 @@ func manifests(dir string) []string {
 	return files
 }
 
-var (
-	envRead = regexp.MustCompile(`\b(?:Context|ProcessInfo\.processInfo)\.environment\["([A-Za-z_][A-Za-z0-9_]*)"\]`)
-	// envFunc is the helper in the manifest of swift-syntax, which is below most macro packages.
-	envFunc = regexp.MustCompile(`\bfunc (\w+)\(_ (\w+): String\) -> Bool \{\s*(?:return )?ProcessInfo\.processInfo\.environment\[(\w+)\] != nil\s*\}`)
-	// macRead finds every other way in which a manifest can read the state of the Mac.
-	macRead = regexp.MustCompile(`environment|getenv|FileManager|contentsOf|\bProcess\s*[.(]|\bimport\b.*\b(?:Darwin|Glibc)\b`)
-)
-
-// manifestInputs returns the environment variables that a manifest reads. unknown is the first
-// text that can read something else from the Mac; then the list proves nothing.
-func manifestInputs(text string) (names []string, unknown string) {
-	// Remove comment lines. A line that can end a block comment or a string, or that has a string
-	// interpolation, can have code, so it stays.
-	lines := strings.Split(text, "\n")
-	lines = slices.DeleteFunc(lines, func(l string) bool {
-		return strings.HasPrefix(strings.TrimSpace(l), "//") && !strings.Contains(l, "*/") && !strings.Contains(l, `"""`) && !strings.Contains(l, `\(`)
-	})
-	text = strings.Join(lines, "\n")
-
-	for _, m := range envFunc.FindAllStringSubmatch(text, -1) {
-		if m[2] != m[3] {
-			return nil, m[1]
-		}
-		text = strings.ReplaceAll(text, m[0], "")
-		call := regexp.MustCompile(`\b` + m[1] + `\("([A-Za-z_][A-Za-z0-9_]*)"\)`)
-		for _, c := range call.FindAllStringSubmatch(text, -1) {
-			names = append(names, c[1])
-		}
-		text = call.ReplaceAllString(text, "")
-		if regexp.MustCompile(`\b` + m[1] + `\b`).MatchString(text) {
-			return nil, m[1]
-		}
-	}
-	for _, m := range envRead.FindAllStringSubmatch(text, -1) {
-		names = append(names, m[1])
-	}
-	text = envRead.ReplaceAllString(text, "")
-	text = strings.ReplaceAll(text, ".append(contentsOf:", "") // adds to an array, reads no file
-	if unknown = macRead.FindString(text); unknown != "" {
-		return nil, unknown
-	}
-	slices.Sort(names)
-	return slices.Compact(names), ""
-}
-
 func unproven(format string, args ...any) packageGraph {
 	return packageGraph{Unproven: fmt.Sprintf(format, args...)}
 }
@@ -233,7 +192,8 @@ func unproven(format string, args ...any) packageGraph {
 type dumpPackage func(ctx context.Context, dir string) ([]byte, error)
 
 // readGraph decides whether all macros and plugins of a target come from pinned remote packages.
-// Anything that it does not know makes the graph unproven.
+// Anything that it does not know makes the graph unproven. It reads the checkouts, so the caller
+// must verify them before and after.
 func readGraph(ctx context.Context, t Target, derivedData string, dump dumpPackage) packageGraph {
 	state, err := readState(derivedData)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -260,7 +220,7 @@ func readGraph(ctx context.Context, t Target, derivedData string, dump dumpPacka
 		}
 		switch {
 		case ref.Kind == "fileSystem":
-		case ref.Kind == "remoteSourceControl" && d.State.Name == "sourceControlCheckout" && d.State.CheckoutState.Revision != "":
+		case d.pinned():
 			pins[ref.Identity] = d.State.CheckoutState.Revision
 			identity = append(identity, "pin "+ref.Identity+" "+ref.Location+" "+d.State.CheckoutState.Revision+" "+d.State.CheckoutState.Version)
 			files := manifests(filepath.Join(derivedData, "SourcePackages", "checkouts", d.Subpath))
@@ -274,7 +234,7 @@ func readGraph(ctx context.Context, t Target, derivedData string, dump dumpPacka
 				}
 				read, unknown := manifestInputs(string(text))
 				if unknown != "" {
-					return unproven("the manifest of the package %s can read more than named environment variables: %s", ref.Identity, unknown)
+					return unproven("the manifest of the package %s can depend on this Mac: %s is not known to be safe", ref.Identity, unknown)
 				}
 				names = append(names, read...)
 				remoteText.Write(text)
@@ -315,9 +275,13 @@ func readGraph(ctx context.Context, t Target, derivedData string, dump dumpPacka
 
 // verifyCheckouts compares the files of every remote package with its pinned revision. The compiler
 // reads these files, and anybody can change them after the packages were resolved. It returns the
-// reason why the checkouts cannot be used for shared host tools.
+// reason why the checkouts cannot be used for shared host tools. readGraph refuses packages of
+// every other kind.
 func verifyCheckouts(ctx context.Context, derivedData string, env []string) string {
 	state, err := readState(derivedData)
+	if errors.Is(err, fs.ErrNotExist) {
+		return "" // no packages
+	}
 	if err != nil {
 		return fmt.Sprintf("workspace-state.json cannot be read: %v", err)
 	}
@@ -327,15 +291,17 @@ func verifyCheckouts(ctx context.Context, derivedData string, env []string) stri
 	var wg sync.WaitGroup
 	slots := make(chan struct{}, runtime.NumCPU())
 	for i, d := range state.Object.Dependencies {
-		if d.PackageRef.Kind == "fileSystem" {
+		if !d.pinned() {
 			continue
 		}
 		wg.Go(func() {
 			slots <- struct{}{}
 			defer func() { <-slots }()
+			// "traditional" lists each ignored file. "matching" lists the folder, also the empty
+			// .swiftpm/xcode that Xcode makes in every checkout.
 			cmd := exec.CommandContext(ctx, "git", "--no-optional-locks", "-c", "core.fsmonitor=false",
 				"-C", filepath.Join(derivedData, "SourcePackages", "checkouts", d.Subpath),
-				"status", "--porcelain=v2", "--branch", "--untracked-files=all")
+				"status", "--porcelain=v2", "--branch", "--untracked-files=all", "--ignored=traditional")
 			cmd.Env = env
 			out, err := cmd.Output()
 			if err != nil {
@@ -345,7 +311,7 @@ func verifyCheckouts(ctx context.Context, derivedData string, env []string) stri
 			head := ""
 			for line := range strings.Lines(string(out)) {
 				if !strings.HasPrefix(line, "# ") {
-					reasons[i] = fmt.Sprintf("the checkout of the package %s has changed files", d.PackageRef.Identity)
+					reasons[i] = fmt.Sprintf("the checkout of the package %s has changed or extra files", d.PackageRef.Identity)
 					return
 				}
 				if v, ok := strings.CutPrefix(line, "# branch.oid "); ok {

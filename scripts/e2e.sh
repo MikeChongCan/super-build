@@ -101,15 +101,15 @@ for tree in c d; do
 version = 1
 
 [schemes.RemoteMacroApp.build_settings]
-MY_APP_CHANNEL = "beta"
+MARKETING_VERSION = "9.9"
 T
-  sed -i '' "s|GENERATE_INFOPLIST_FILE = YES;|&INFOPLIST_KEY_NSHumanReadableCopyright = \"\$(SUPER_BUILD_WORKTREE) \$(MY_APP_CHANNEL)\";|" \
+  sed -i '' "s|GENERATE_INFOPLIST_FILE = YES;|&INFOPLIST_KEY_NSHumanReadableCopyright = \"\$(SUPER_BUILD_WORKTREE) \$(MARKETING_VERSION)\";|" \
     "$remote/$tree/app/RemoteMacroApp.xcodeproj/project.pbxproj"
   run "$work/r$tree.json" "$remote/$tree/app" xcode build
   report "worktree $tree" "$work/r$tree.json"
   [ "$(field "$work/r$tree.json" host_tools.state)" = shared ] || fail "host tools are not shared: $(field "$work/r$tree.json" host_tools.reason)"
   plist=$(field "$work/r$tree.json" paths.products_dir)/RemoteMacroApp.app/Contents/Info.plist
-  [ "$(field "$plist" NSHumanReadableCopyright)" = "$remote/$tree/app beta" ] || fail "Info.plist has: $(field "$plist" NSHumanReadableCopyright)"
+  [ "$(field "$plist" NSHumanReadableCopyright)" = "$remote/$tree/app 9.9" ] || fail "Info.plist has: $(field "$plist" NSHumanReadableCopyright)"
 done
 [ "$(field "$work/rd.json" cache.hit_rate_pct | cut -d. -f1)" -ge 95 ] || fail "the hit rate in worktree d is below 95 %"
 [ "$(field "$work/rc.json" host_tools.dir)" != "$(field "$work/ra.json" host_tools.dir)" ] || fail "the build setting is not part of the key"

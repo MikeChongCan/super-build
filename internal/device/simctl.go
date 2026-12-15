@@ -24,6 +24,9 @@ func BootSimulatorCommand(udid string, lookPath func(string) (string, error)) (s
 	return "xcrun", []string{"simctl", "boot", udid}
 }
 
+// cleanupLimit is the time for a cleanup that runs after the command was cancelled.
+var cleanupLimit = 10 * time.Second
+
 // LaunchIOSSimulator boots (preferring simslim), installs, launches, and streams logs.
 func LaunchIOSSimulator(ctx context.Context, req xcode.LaunchRequest) (*model.RunInfo, error) {
 	baseEnv := xcode.EnvWithDeveloperDir(nil, req.DeveloperDir)
@@ -103,11 +106,14 @@ func LaunchIOSSimulator(ctx context.Context, req xcode.LaunchRequest) (*model.Ru
 	}
 
 	if req.StopAfter {
-		// The app must also stop when the time limit ended the log.
-		termCmd := exec.CommandContext(context.WithoutCancel(ctx), "xcrun", "simctl", "terminate", target.UDID, bundleID)
+		// The app must also stop when the time limit ended the log, but a simulator that does not
+		// answer must not hold the command.
+		stopCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupLimit)
+		defer cancel()
+		termCmd := exec.CommandContext(stopCtx, "xcrun", "simctl", "terminate", target.UDID, bundleID)
 		termCmd.Env = baseEnv
 		_ = termCmd.Run()
-		info.Stopped = true
+		info.Stopped = stopCtx.Err() == nil
 	}
 
 	return info, nil

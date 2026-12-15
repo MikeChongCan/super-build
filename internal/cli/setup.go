@@ -159,6 +159,7 @@ type Description struct {
 	ErrorCodes    []model.ErrorInfo  `json:"error_codes"`
 	Environment   []config.EnvInfo   `json:"environment"`
 	Result        *jsonschema.Schema `json:"result_schema"`
+	Job           *jsonschema.Schema `json:"job_schema"` // of the MCP job tools
 	ProjectConfig *jsonschema.Schema `json:"project_config_schema"`
 	UserConfig    *jsonschema.Schema `json:"user_config_schema"`
 }
@@ -183,6 +184,9 @@ func describe(root *cobra.Command) (*Description, error) {
 	walk(root)
 	var err error
 	if d.Result, err = jsonschema.For[model.Result](nil); err != nil {
+		return nil, err
+	}
+	if d.Job, err = jsonschema.For[model.JobSnapshot](nil); err != nil {
 		return nil, err
 	}
 	if d.ProjectConfig, err = jsonschema.For[config.Project](nil); err != nil {

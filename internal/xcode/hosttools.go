@@ -67,13 +67,45 @@ type hostToolInputs struct {
 	arch          string
 	configuration string
 	extraArgs     []string
-	destination   string              // only an explicit --destination
-	getenv        func(string) string // environment of xcodebuild
+	destination   string                      // only an explicit --destination
+	getenv        func(string) (string, bool) // environment of xcodebuild; false: not set
 }
 
 // redirected are the settings that super-build sets to share host tools.
 var redirected = []string{
 	"ALTERNATE_LINKER_PATH", "CONFIGURATION_BUILD_DIR", "SWIFT_INCLUDE_PATHS", "LIBRARY_SEARCH_PATHS", "FRAMEWORK_SEARCH_PATHS",
+}
+
+// safeSettings are the build settings that name no file and whose value alone, which is part of the
+// key, says what they do to a host tool. Every other setting isolates host tools, because it can
+// bring in a file that is different in each worktree.
+var safeSettings = []string{
+	// language and conditions
+	"SWIFT_VERSION", "SWIFT_ACTIVE_COMPILATION_CONDITIONS", "GCC_PREPROCESSOR_DEFINITIONS",
+	"SWIFT_STRICT_CONCURRENCY", "SWIFT_DEFAULT_ACTOR_ISOLATION", "SWIFT_APPROACHABLE_CONCURRENCY",
+	"GCC_C_LANGUAGE_STANDARD", "CLANG_CXX_LANGUAGE_STANDARD",
+	// optimization, architectures and deployment targets
+	"SWIFT_OPTIMIZATION_LEVEL", "GCC_OPTIMIZATION_LEVEL", "SWIFT_COMPILATION_MODE", "LLVM_LTO",
+	"ARCHS", "EXCLUDED_ARCHS", "VALID_ARCHS", "ONLY_ACTIVE_ARCH",
+	"MACOSX_DEPLOYMENT_TARGET", "IPHONEOS_DEPLOYMENT_TARGET", "TVOS_DEPLOYMENT_TARGET", "WATCHOS_DEPLOYMENT_TARGET", "XROS_DEPLOYMENT_TARGET",
+	"TARGETED_DEVICE_FAMILY",
+	// warnings, checks and debugging
+	"SWIFT_TREAT_WARNINGS_AS_ERRORS", "GCC_TREAT_WARNINGS_AS_ERRORS", "SWIFT_SUPPRESS_WARNINGS", "GCC_WARN_INHIBIT_ALL_WARNINGS",
+	"ENABLE_ADDRESS_SANITIZER", "ENABLE_THREAD_SANITIZER", "ENABLE_UNDEFINED_BEHAVIOR_SANITIZER",
+	"ENABLE_CODE_COVERAGE", "CLANG_ENABLE_CODE_COVERAGE", "ENABLE_TESTABILITY", "ENABLE_NS_ASSERTIONS",
+	"DEBUG_INFORMATION_FORMAT", "ENABLE_DEBUG_DYLIB",
+	// products
+	"BUILD_LIBRARY_FOR_DISTRIBUTION", "DEAD_CODE_STRIPPING", "COPY_PHASE_STRIP", "ENABLE_USER_SCRIPT_SANDBOXING",
+	"MARKETING_VERSION", "CURRENT_PROJECT_VERSION", "PRODUCT_BUNDLE_IDENTIFIER",
+	// code signing, but not the entitlements file
+	"CODE_SIGN_IDENTITY", "CODE_SIGN_STYLE", "CODE_SIGNING_ALLOWED", "CODE_SIGNING_REQUIRED", "AD_HOC_CODE_SIGNING_ALLOWED",
+	"CODE_SIGN_INJECT_BASE_ENTITLEMENTS", "DEVELOPMENT_TEAM", "PROVISIONING_PROFILE", "PROVISIONING_PROFILE_SPECIFIER", "ENABLE_HARDENED_RUNTIME",
+}
+
+func isSafeSetting(name string) bool {
+	name = config.SettingBase(name)
+	// Each upcoming feature of Swift has its own switch.
+	return slices.Contains(safeSettings, name) || strings.HasPrefix(name, "SWIFT_UPCOMING_FEATURE_")
 }
 
 // harmlessFlags are the xcodebuild flags that cannot change what is compiled, and how many values
@@ -128,7 +160,7 @@ func (in hostToolInputs) blockedBy() string {
 		return "prefix_mapping is false in " + config.ProjectFile
 	case in.sel.Build == "":
 		return "the Xcode build number is unknown"
-	case in.getenv("XCODE_XCCONFIG_FILE") != "":
+	case isSet(in.getenv, "XCODE_XCCONFIG_FILE"):
 		return "XCODE_XCCONFIG_FILE is set"
 	}
 	all, unknown := in.settings()
@@ -138,6 +170,8 @@ func (in hostToolInputs) blockedBy() string {
 			return "the request sets " + s.name + ", which super-build needs for shared host tools"
 		case strings.Contains(s.value, "{{worktree}}"):
 			return "the build setting " + s.name + " has the path of the worktree; use $(" + config.WorktreeSetting + ") in Info.plist or in the target settings instead"
+		case !isSafeSetting(s.name):
+			return "the build setting " + s.name + " is not known to be safe for shared host tools; put it in the Xcode target instead"
 		case strings.ContainsAny(s.value, `$@/\`) || strings.Contains(s.value, "{{"):
 			return "the build setting " + s.name + " is not a plain value: it has a path or a reference"
 		}
@@ -146,6 +180,20 @@ func (in hostToolInputs) blockedBy() string {
 		return "the xcodebuild argument " + unknown + " can change the packages or how they are compiled"
 	}
 	return ""
+}
+
+func isSet(getenv func(string) (string, bool), name string) bool {
+	_, ok := getenv(name)
+	return ok
+}
+
+// envParts are the hash parts of an environment variable. A manifest can ask whether a variable is
+// set at all, so an empty value is not the same as no value.
+func envParts(getenv func(string) (string, bool), name string) []string {
+	if v, ok := getenv(name); ok {
+		return []string{"env", name, v}
+	}
+	return []string{"no env", name}
 }
 
 // key names the folder of shared host tools. Two builds get the same key only when every input is
@@ -159,7 +207,8 @@ func (in hostToolInputs) key(g packageGraph) string {
 	}
 	add("packages", g.Identity)
 	add("linker", string(linkerScript))
-	add("xcode", in.sel.Build, in.getenv("TOOLCHAINS"))
+	add("xcode", in.sel.Build)
+	add(envParts(in.getenv, "TOOLCHAINS")...)
 	add("arch", HostArch(), in.arch)
 	add("platform", in.platform, "configuration", in.configuration)
 	for _, part := range strings.Split(in.destination, ",") {
@@ -173,9 +222,7 @@ func (in hostToolInputs) key(g packageGraph) string {
 		add("setting", s.name, s.value)
 	}
 	for _, name := range g.EnvNames {
-		if v := in.getenv(name); v != "" {
-			add("env", name, v)
-		}
+		add(envParts(in.getenv, name)...)
 	}
 	return hex.EncodeToString(h.Sum(nil))[:16]
 }

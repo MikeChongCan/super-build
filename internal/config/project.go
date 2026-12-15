@@ -53,7 +53,7 @@ type Scheme struct {
 	MissingHint     string            `toml:"missing_hint" json:"missing_hint,omitempty" jsonschema:"Command or text to show when the project file does not exist"`
 	PrefixMapping   *bool             `toml:"prefix_mapping" json:"prefix_mapping,omitempty" jsonschema:"Default true. False keeps #filePath real but lowers the hit rate"`
 	SharedHostTools *bool             `toml:"shared_host_tools" json:"shared_host_tools,omitempty" jsonschema:"Default true. False always links macros and plugins inside the worktree's own DerivedData"`
-	BuildSettings   map[string]string `toml:"build_settings" json:"build_settings,omitempty" jsonschema:"Build settings for xcodebuild. A value with a path stops shared host tools. For the worktree path, use $(SUPER_BUILD_WORKTREE) in Info.plist or in the target settings"`
+	BuildSettings   map[string]string `toml:"build_settings" json:"build_settings,omitempty" jsonschema:"Build settings for xcodebuild. Only a plain value of a setting that names no file, for example SWIFT_VERSION, keeps host tools shared. Put all others in the Xcode target. For the worktree path, use $(SUPER_BUILD_WORKTREE) in Info.plist or in the target settings"`
 	BuildEnv        map[string]string `toml:"build_env" json:"build_env,omitempty" jsonschema:"Environment of xcodebuild, also for tests (TEST_RUNNER_ prefix)"`
 	LaunchEnv       map[string]string `toml:"launch_env" json:"launch_env,omitempty" jsonschema:"Environment of the app that xcode run starts"`
 }

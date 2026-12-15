@@ -251,8 +251,11 @@ while :; do sleep 0.02; done
 			first := make(chan struct{})
 			go func() { defer close(first); jm.Cancel(job.JobID) }()
 			waitFor("stopping")
+			if now, _ := jm.Status(job.JobID); now.State != "cancelling" || now.Result != nil || now.FinishedAt != "" {
+				t.Errorf("while the child stops: %+v", now)
+			}
 			second(jm, job.JobID)
-			if now, _ := jm.Status(job.JobID); now.FinishedAt == "" || now.State != JobCancelled {
+			if now, _ := jm.Status(job.JobID); now.FinishedAt == "" || now.State != model.JobCancelled || now.Result == nil {
 				t.Errorf("the child still runs: %+v", now)
 			}
 			<-first
@@ -309,20 +312,20 @@ func TestSyncCalls(t *testing.T) {
 
 func TestJobs(t *testing.T) {
 	c := connect(t, Options{ExecPath: fakeCLI(t)}, nil)
-	for name, want := range map[string]JobState{"App": JobCompleted, "FAIL": JobFailed} {
-		var job JobSnapshot
+	for name, want := range map[string]model.JobState{"App": model.JobCompleted, "FAIL": model.JobFailed} {
+		var job model.JobSnapshot
 		c.call("job_start", jobStartInput{Tool: "xcode_build", Args: scheme(name)}, &job)
-		for deadline := time.Now().Add(10 * time.Second); (job.State == JobRunning || job.State == "") && time.Now().Before(deadline); {
+		for deadline := time.Now().Add(10 * time.Second); (job.State == model.JobRunning || job.State == "") && time.Now().Before(deadline); {
 			time.Sleep(20 * time.Millisecond)
 			c.call("job_status", jobIDInput{job.JobID}, &job)
 		}
-		if job.State != want || job.Result == nil || job.Result.OK != (want == JobCompleted) {
+		if job.State != want || job.Result == nil || job.Result.OK != (want == model.JobCompleted) {
 			t.Errorf("%s: %+v", name, job)
 		}
 	}
-	var job JobSnapshot
+	var job model.JobSnapshot
 	c.call("job_start", jobStartInput{Tool: "xcode_build", Args: scheme("SLOW")}, &job)
-	if c.call("job_cancel", jobIDInput{job.JobID}, &job) || job.State != JobCancelled {
+	if c.call("job_cancel", jobIDInput{job.JobID}, &job) || job.State != model.JobCancelled {
 		t.Errorf("cancel: %+v", job)
 	}
 }
@@ -450,7 +453,7 @@ func (b *slowBuild) locked() bool {
 func TestCancelStopsTheBuildBeforeItReleasesTheLock(t *testing.T) {
 	for name, cancelBuild := range map[string]func(c *connection, b *slowBuild, started chan<- struct{}) (*model.Result, syscall.Signal){
 		"job_cancel": func(c *connection, b *slowBuild, started chan<- struct{}) (*model.Result, syscall.Signal) {
-			var job JobSnapshot
+			var job model.JobSnapshot
 			c.call("job_start", jobStartInput{Tool: "xcode_build", Args: b.args()}, &job)
 			b.wait()
 			close(started)

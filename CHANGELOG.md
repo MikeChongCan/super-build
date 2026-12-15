@@ -12,8 +12,11 @@ All important changes are in this file. The format is [Keep a Changelog](https:/
 
 ### Changed
 
-- Host tools are shared only when every build setting has a plain value, every `xcodebuild` argument is on a list of safe ones, and every package manifest reads only named environment variables. All others are isolated, with the reason.
-- Before a shared build, super-build checks with git that the files of all remote packages are unchanged.
+- Host tools are shared only when every build setting and every `xcodebuild` argument is on a list of safe ones, every setting has a plain value, and every package manifest uses only names that are known to be safe. All others are isolated, with the reason. Put a setting that is not on the list in the Xcode target.
+- Before a shared build, super-build checks with git that the folders of all remote packages have no changed, new or ignored files. It does not keep what it read from a changed folder.
+- An environment variable that is empty and one that is not set give different shared host tools.
+- Arguments that say how to resolve packages need a known platform, because the search for the platform can resolve packages too.
+- MCP jobs have the new state `cancelling`. `cancelled` comes only together with the result. `schema` has the new part `job_schema`.
 - A project config cannot set the build settings that super-build needs for the cache.
 - `--timeout` is one limit for the complete command, not for each child process.
 - `--dry-run` writes nothing and starts no `xcodebuild`. It needs a known platform.
@@ -26,7 +29,8 @@ All important changes are in this file. The format is [Keep a Changelog](https:/
 
 - The cleanup checks a folder again after it moved it, and skips a folder that a build used in the meantime. It does not follow symbolic links in the trash and lock folders, and deletes shared host tools too when the disk is full.
 - `cache clean --dry-run` shows locked folders as skipped.
-- Folders of your own inside the managed cache folders are refused.
+- Folders of your own inside the managed cache folders are refused, also when the path has other upper and lower case letters.
+- `xcode run --stop-after` waits for at most 10 seconds for a simulator that does not answer.
 - A second cancel of an MCP job, and the end of the MCP server, wait until the build stopped.
 - `xcode app-path` no longer makes a DerivedData folder that the cleanup cannot delete.
 

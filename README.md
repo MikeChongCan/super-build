@@ -76,7 +76,7 @@ The project is one small app with one remote macro package. The source in both w
 
 The same script proves that:
 
-- a plain build setting in the config, and the path of the worktree in `Info.plist`, keep the hit rate at 95 % or more;
+- `MARKETING_VERSION` in the config, and the path of the worktree in `Info.plist`, keep the hit rate at 95 % or more;
 - two worktrees with different local macros, built at the same time, each get their own macro;
 - two worktrees with the same folder name get different DerivedData;
 - `cache clean` keeps a folder that super-build did not create.
@@ -85,7 +85,7 @@ The same script proves that:
 
 1. **One compilation cache.** All worktrees write to the same cache folder. Each worktree has its own DerivedData.
 2. **Equal paths.** super-build maps the worktree to `/^wt` and DerivedData to `/^dd` in the eyes of the compiler. Results show your real paths. For `lldb`, use the command in `paths.lldb_source_map`.
-3. **Shared host tools.** A Swift macro is a small program, and its binary is part of the cache key. super-build links macros and plugins into a shared folder, so all worktrees use the same binary. It does this only when all of them come from pinned remote packages, the files of these packages are unchanged, and every build setting and `xcodebuild` argument is known to be safe. When a local package has a macro or plugin, or when something is unknown, they stay in the worktree. That is correct but can have fewer hits. `host_tools.reason` in the result says why.
+3. **Shared host tools.** A Swift macro is a small program, and its binary is part of the cache key. super-build links macros and plugins into a shared folder, so all worktrees use the same binary. It does this only when all of them come from pinned remote packages, the folders of these packages have no changed or extra files, and every build setting and `xcodebuild` argument is known to be safe. When a local package has a macro or plugin, or when something is unknown, they stay in the worktree. That is correct but can have fewer hits. `host_tools.reason` in the result says why.
 4. **Locks.** Two builds in one worktree cannot run at the same time. The second one waits for 3 seconds and then stops with exit code 75. Different worktrees build in parallel.
 
 ## Limits
@@ -115,7 +115,7 @@ prefix_mapping = true
 shared_host_tools = true
 
 [schemes.App.build_settings]
-MY_APP_CHANNEL = "beta"       # plain values only, see below
+MARKETING_VERSION = "2.0"     # not every setting keeps host tools shared, see below
 
 [schemes.App.launch_env]
 APP_LOG_LEVEL = "debug"
@@ -125,7 +125,7 @@ packages_dir = "Packages"
 default_timeout = "15m"
 ```
 
-A value in `build_settings` that has a path, `$`, `@` or `{{worktree}}` still works, but then the worktrees do not share host tools. super-build gives every build the setting `SUPER_BUILD_WORKTREE` with the path of the worktree. Use `$(SUPER_BUILD_WORKTREE)` in your `Info.plist` or in the settings of your target. This keeps the host tools shared. `build_settings` cannot change the settings that super-build needs for the cache, for example `COMPILATION_CACHE_CAS_PATH`.
+Host tools stay shared only with build settings that name no file, for example `SWIFT_VERSION`, `SWIFT_ACTIVE_COMPILATION_CONDITIONS`, `GCC_PREPROCESSOR_DEFINITIONS`, `MARKETING_VERSION` and the code signing settings, and only with plain values: no path, `$`, `@` or `{{worktree}}`. Every other setting still works, also one with a name of your own, but then the worktrees do not share host tools. Put such a setting in your Xcode target instead. super-build gives every build the setting `SUPER_BUILD_WORKTREE` with the path of the worktree. Use `$(SUPER_BUILD_WORKTREE)` in your `Info.plist` or in the settings of your target. This keeps the host tools shared. `build_settings` cannot change the settings that super-build needs for the cache, for example `COMPILATION_CACHE_CAS_PATH`.
 
 `~/.config/super-build/config.toml` has your own limits and trust choices. A project config cannot set them, so a project from a stranger cannot change the security or the disk limits of your Mac.
 

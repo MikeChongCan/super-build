@@ -37,7 +37,7 @@ super-build xcode build --scheme App --configuration Release -- -quiet
 
 - `errors`, `failing_tests`, `warnings`: the first ones. `summary` has the totals and the number of omitted ones.
 - `cache.hit_rate_pct`: near 100 in a second worktree with the same source.
-- `host_tools.state`: `shared` is the fastest. `isolated` is correct but has a lower hit rate; `reason` says why. For the worktree path, use `$(SUPER_BUILD_WORKTREE)` in Info.plist or target settings, not `{{worktree}}` in `build_settings`. `unused`: no Swift packages.
+- `host_tools.state`: `shared` is the fastest. `isolated` is correct but has a lower hit rate; `reason` says why. When it names a build setting, put that setting in the Xcode target and not in `build_settings` or after `--`. For the worktree path, use `$(SUPER_BUILD_WORKTREE)` in Info.plist or target settings, not `{{worktree}}` in `build_settings`. `unused`: no Swift packages.
 
 ## Exit codes
 
@@ -52,7 +52,7 @@ super-build xcode build --scheme App --configuration Release -- -quiet
 - `macro_not_trusted`: Xcode wants approval for a macro or plugin. Ask the user before you use `--skip-macro-validation` or `--skip-plugin-validation`.
 - A test cannot open a file and the path starts with `/^wt`: the test uses `#filePath`. Set `prefix_mapping = false` for the scheme in `.super-build.toml`. The hit rate gets lower.
 - `xcode run` on a simulator or device: use `--device NAME`. `--destination` works only with `id=`.
-- `--dry-run` starts no xcodebuild, so it needs `--platform` when the config has none.
+- `--dry-run` starts no xcodebuild, so it needs `--platform` when the config has none. Arguments like `-skipPackageUpdates` need it too.
 - `path_has_space`: move the worktree to a path without spaces.
 - Low disk space: `super-build cache status`, then `super-build cache clean`.
 
@@ -60,4 +60,4 @@ super-build xcode build --scheme App --configuration Release -- -quiet
 
 - `super-build schema`: every command, flag, error code, result field and config key as JSON.
 - `super-build targets list`: schemes, packages, simulators and devices.
-- `super-build mcp`: the same functions as an MCP server. Use `job_start` there for long builds.
+- `super-build mcp`: the same functions as an MCP server. Use `job_start` there for long builds. After `job_cancel`, the state is `cancelling` until all processes ended, then `cancelled`.

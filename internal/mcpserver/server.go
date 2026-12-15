@@ -144,7 +144,7 @@ func (h *Host) registerJobTools() {
 		return toolResult(snap, false)
 	})
 
-	byID := func(name, description string, f func(id string) (JobSnapshot, bool)) {
+	byID := func(name, description string, f func(id string) (model.JobSnapshot, bool)) {
 		mcp.AddTool(h.server, &mcp.Tool{Name: name, Description: description},
 			func(_ context.Context, _ *mcp.CallToolRequest, in jobIDInput) (*mcp.CallToolResult, any, error) {
 				snap, ok := f(in.JobID)
@@ -154,7 +154,7 @@ func (h *Host) registerJobTools() {
 				return toolResult(snap, false)
 			})
 	}
-	byID("job_status", "Return the state of a job, and its result when it ended", h.jobs.Status)
+	byID("job_status", "Return the state of a job: running, cancelling (its processes still stop), completed, failed or cancelled. The last three have the result", h.jobs.Status)
 	byID("job_cancel", "Stop a job and wait until its processes ended", h.jobs.Cancel)
 }
 

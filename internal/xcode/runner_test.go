@@ -129,6 +129,7 @@ func TestChangedCheckoutIsIsolated(t *testing.T) {
 	for name, change := range map[string]func(t *testing.T, dir string){
 		"changed file": func(t *testing.T, dir string) { write(t, filepath.Join(dir, "Package.swift"), "// changed") },
 		"new file":     func(t *testing.T, dir string) { write(t, filepath.Join(dir, "Sources", "new.swift"), "") },
+		"ignored file": func(t *testing.T, dir string) { write(t, filepath.Join(dir, "Sources", "a.generated.swift"), "") },
 		"other commit": func(t *testing.T, dir string) {
 			if out, err := exec.Command("git", "-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", "x").CombinedOutput(); err != nil {
 				t.Fatalf("%s", out)
@@ -157,6 +158,50 @@ func TestChangedCheckoutIsIsolated(t *testing.T) {
 				t.Errorf("%d resolve steps: the second build must use the record", n)
 			}
 		})
+	}
+}
+
+// A graph that was read from changed files must not be used after the files are right again.
+func TestNoRecordFromAChangedCheckout(t *testing.T) {
+	f := newFixture(t, "exit 0")
+	f.useRemotePackage()
+	t.Setenv("FAKE_DIRTY", "1")
+	r := f.run(RunRequest{Action: "build"})
+	if !r.OK || r.HostTools.State != model.HostToolsIsolated || !strings.Contains(r.HostTools.Reason, "remote") {
+		t.Errorf("%+v", r.HostTools)
+	}
+	if _, found := readRecord(r.Paths.DerivedData); found {
+		t.Error("the graph of a changed checkout was recorded")
+	}
+	t.Setenv("FAKE_DIRTY", "")
+	if err := os.RemoveAll(filepath.Join(r.Paths.DerivedData, "SourcePackages", "checkouts")); err != nil {
+		t.Fatal(err)
+	}
+	if r = f.run(RunRequest{Action: "build"}); r.HostTools.State != model.HostToolsShared {
+		t.Errorf("after the checkout is right again: %+v", r.HostTools)
+	}
+}
+
+// The probe for the platform is an xcodebuild call too, and it can resolve packages.
+func TestPackageFlagsNeedAPlatform(t *testing.T) {
+	for _, flag := range []string{"-onlyUsePackageVersionsFromResolvedFile", "-disableAutomaticPackageResolution", "-skipPackageUpdates", "-clonedSourcePackagesDirPath"} {
+		f := newFixture(t, "exit 0")
+		r := Execute(context.Background(), f.env, RunRequest{Action: "build", ExtraArgs: []string{flag, "x"}}, io.Discard)
+		wantError(t, r, model.CodePlatform, model.ExitUsage)
+		if len(r.Candidates) != len(config.Platforms) || exists(f.trace) {
+			t.Errorf("%s: candidates %+v, calls %q", flag, r.Candidates, f.calls(""))
+		}
+	}
+}
+
+func TestPackageFlag(t *testing.T) {
+	for arg, want := range map[string]string{
+		"-packageCachePath": "-packageCachePath", "-scmProvider": "-scmProvider", "-IDEPackageAnything=YES": "-IDEPackageAnything=YES",
+		"-skipPackagePluginValidation": "", "-only-testing:PackageTests": "", "PACKAGE=1": "", "-quiet": "",
+	} {
+		if got := packageFlag([]string{arg}); got != want {
+			t.Errorf("packageFlag(%s) = %q", arg, got)
+		}
 	}
 }
 
