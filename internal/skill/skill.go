@@ -1,21 +1,19 @@
-// Package skill holds the instructions for coding agents.
+// Package skill installs the instructions for coding agents.
 package skill
 
 import (
 	"bytes"
-	_ "embed"
 	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
 
 	"github.com/MikeChongCan/super-build/internal/model"
+	"github.com/MikeChongCan/super-build/skills"
 )
 
 // Text is the SKILL.md.
-//
-//go:embed SKILL.md
-var Text []byte
+var Text = skills.SuperBuild
 
 // Install writes the skill to dir/super-build/SKILL.md. Without force it does not change a file
 // that has other text, because the user can have edited it.

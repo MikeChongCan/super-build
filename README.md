@@ -10,34 +10,25 @@ Xcode has a [compilation cache](https://developer.apple.com/documentation/xcode-
 
 super-build runs `xcodebuild` with settings that make these keys equal. A new worktree then takes unchanged compile results from the cache. The output is made for agents: short, JSON in a pipe, and every failure has the exact next commands.
 
-## Set up your agent
-
-Run this in your project. It installs super-build and writes `.claude/skills/super-build/SKILL.md`:
-
-```sh
-go install github.com/MikeChongCan/super-build/cmd/super-build@latest && "$(go env GOPATH)/bin/super-build" skill install
-```
-
-For another agent, pass its skills folder with `--dir`. You can also use the MCP server. It has the same functions as 17 tools:
-
-```sh
-claude mcp add super-build -- super-build mcp
-```
-
 ## Install
 
-super-build needs macOS. Use one of these:
+super-build is one binary for macOS. This installs the latest version from [GitHub Releases](https://github.com/MikeChongCan/super-build/releases/latest):
 
+```sh
+curl -fsSL https://raw.githubusercontent.com/MikeChongCan/super-build/main/install.sh | bash
+```
+
+[`install.sh`](install.sh) selects the archive for your Mac, checks its SHA-256 and writes `~/.local/bin/super-build`. It needs no `sudo`. Run it again to update.
+
+<details>
+<summary>Other ways to install</summary>
+
+- **Other folder or version:** `curl -fsSL https://raw.githubusercontent.com/MikeChongCan/super-build/main/install.sh | SUPER_BUILD_INSTALL_DIR="$HOME/bin" bash -s -- 0.1.0`
 - **Go 1.27 or newer:** `go install github.com/MikeChongCan/super-build/cmd/super-build@latest`. Make sure that `$(go env GOPATH)/bin` is in your `PATH`.
-- **Download:** get the archive for `arm64` (Apple silicon) or `amd64` (Intel) and `checksums.txt` from [GitHub Releases](https://github.com/MikeChongCan/super-build/releases). Check the archive before you open it:
-
-  ```sh
-  shasum -a 256 -c checksums.txt --ignore-missing
-  tar -xzf super-build_0.1.0_darwin_arm64.tar.gz
-  ```
-
-  The binaries are not notarized yet. If you download with a browser, macOS blocks the first start. `go install` does not have this problem.
+- **By hand:** get the archive for `arm64` (Apple silicon) or `amd64` (Intel) and `checksums.txt` from the [latest release](https://github.com/MikeChongCan/super-build/releases/latest). Run `shasum -a 256 -c checksums.txt --ignore-missing` before you open the archive. The binaries are not notarized yet, so macOS blocks the first start of a binary that you downloaded with a browser. The other ways do not have this problem.
 - **Source:** clone this repository and run `go build ./cmd/super-build`.
+
+</details>
 
 ## Quick start
 
@@ -62,6 +53,41 @@ super-build xcode build   # takes unchanged results from the cache
 No command asks a question. When something is not clear, for example two schemes and no default, the command stops with exit code 2 and prints one complete command for each choice.
 
 Xcode asks for approval before it runs a new macro or plugin. super-build does not skip this step for you. The error `macro_not_trusted` shows your choices.
+
+## Set up with your agent
+
+Open your project in Claude Code, Codex or another coding agent, and paste this prompt:
+
+```text
+Set up super-build in this project. Use its CLI, not its MCP server.
+
+1. Run `super-build version`. If the command is missing, download
+   https://raw.githubusercontent.com/MikeChongCan/super-build/main/install.sh
+   to a temporary file, read it, then run it with bash. It installs the latest binary from
+   GitHub Releases to ~/.local/bin. If that folder is not in PATH, use the full path and tell me.
+2. Run `super-build skill install` for Claude Code. For another agent, add `--dir` with its
+   skills folder. Then read the SKILL.md that it wrote.
+3. Run `super-build doctor` and fix what it reports. Ask me before you change anything outside
+   this project.
+4. Run `super-build init`. If it finds more than one scheme, ask me which one is the default.
+5. Run `super-build xcode build`. If it fails, follow `next_steps` in the JSON. Ask me before you
+   skip the approval of a macro or plugin.
+6. Add one line to AGENTS.md or CLAUDE.md: use `super-build` in place of `xcodebuild`.
+7. Show me the changed files, the build time and `cache.hit_rate_pct`. Do not commit.
+```
+
+### Only the skill
+
+The skill is in [`skills/super-build`](skills/super-build/SKILL.md). It tells an agent how to install and use the CLI. Use one of these in your project:
+
+```sh
+super-build skill install                  # writes .claude/skills/super-build/SKILL.md
+npx skills add MikeChongCan/super-build    # for Claude Code, Codex, Cursor and others
+```
+
+### MCP
+
+Use the CLI when your agent has a shell. For an agent without one, `super-build mcp` is an MCP server with the same functions as 17 tools.
 
 ## Measured
 

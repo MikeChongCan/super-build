@@ -8,24 +8,20 @@
 
 Xcode 从 26 开始有[编译缓存](https://developer.apple.com/documentation/xcode-release-notes/xcode-26-release-notes)，但第二个 worktree 用不上其中的大部分，因为缓存 key 里有 worktree 和 Swift 宏二进制的绝对路径。super-build 调用 `xcodebuild` 时让这些 key 变得一样，新 worktree 就能直接取用没有变化的编译结果。输出为 agent 设计：简短，在管道里是 JSON，每个失败都带有下一步的准确命令。
 
-## 给 agent 安装
-
-在项目里运行这一条命令。它安装 super-build，并写入 `.claude/skills/super-build/SKILL.md`：
-
-```sh
-go install github.com/MikeChongCan/super-build/cmd/super-build@latest && "$(go env GOPATH)/bin/super-build" skill install
-```
-
-其他 agent 用 `--dir` 指定 skills 目录。也可以用 MCP（17 个工具，功能相同）：
-
-```sh
-claude mcp add super-build -- super-build mcp
-```
-
 ## 安装
 
+super-build 是一个 macOS 命令行程序，只有一个二进制文件。这条命令从 [GitHub Releases](https://github.com/MikeChongCan/super-build/releases/latest) 安装最新版：
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/MikeChongCan/super-build/main/install.sh | bash
+```
+
+[`install.sh`](install.sh) 选择适合你的 Mac 的压缩包，检查 SHA-256，然后写入 `~/.local/bin/super-build`，不需要 `sudo`。再运行一次就是更新。
+
+其他方式：
+
 - **Go 1.27 或更新：** `go install github.com/MikeChongCan/super-build/cmd/super-build@latest`
-- **下载：** 从 [GitHub Releases](https://github.com/MikeChongCan/super-build/releases) 下载压缩包和 `checksums.txt`，先运行 `shasum -a 256 -c checksums.txt --ignore-missing` 再解压。二进制还没有公证（notarize），用浏览器下载时 macOS 会阻止第一次启动。
+- **手动下载：** 从[最新版本](https://github.com/MikeChongCan/super-build/releases/latest)下载压缩包和 `checksums.txt`，先运行 `shasum -a 256 -c checksums.txt --ignore-missing` 再解压。二进制还没有公证（notarize），用浏览器下载时 macOS 会阻止第一次启动；其他方式没有这个问题。
 - **源码：** 克隆仓库后运行 `go build ./cmd/super-build`。
 
 ## 快速开始
@@ -42,6 +38,35 @@ super-build xcode test
 提交 `.super-build.toml`，然后在第二个 worktree 里运行同样的构建命令。
 
 任何命令都不会等待输入。目标不明确时，命令以退出码 2 结束，并为每个选项给出一条完整命令。Xcode 运行新的宏或插件前需要你批准，super-build 不会替你跳过；错误 `macro_not_trusted` 会列出你的选择。
+
+## 让 agent 帮你设置
+
+在 Claude Code、Codex 或其他编码 agent 里打开你的项目，粘贴这段提示词：
+
+```text
+在这个项目里设置 super-build。用它的命令行，不用它的 MCP 服务器。
+
+1. 运行 `super-build version`。如果没有这个命令，把
+   https://raw.githubusercontent.com/MikeChongCan/super-build/main/install.sh
+   下载到临时文件，先读一遍，再用 bash 运行。它把 GitHub Releases 上最新的二进制安装到
+   ~/.local/bin。如果这个目录不在 PATH 里，就用完整路径，并告诉我。
+2. Claude Code 运行 `super-build skill install`；其他 agent 用 `--dir` 指定自己的 skills 目录。
+   然后阅读它写入的 SKILL.md。
+3. 运行 `super-build doctor`，修复它报告的问题。修改这个项目以外的东西之前先问我。
+4. 运行 `super-build init`。如果有多个 scheme，问我默认用哪一个。
+5. 运行 `super-build xcode build`。失败时按 JSON 里的 `next_steps` 处理。跳过宏或插件的批准之前先问我。
+6. 在 AGENTS.md 或 CLAUDE.md 里加一行：用 `super-build` 代替 `xcodebuild`。
+7. 告诉我改了哪些文件、构建时间和 `cache.hit_rate_pct`。不要提交。
+```
+
+只安装 skill（内容在 [`skills/super-build`](skills/super-build/SKILL.md)），用其中一条：
+
+```sh
+super-build skill install                  # 写入 .claude/skills/super-build/SKILL.md
+npx skills add MikeChongCan/super-build    # 支持 Claude Code、Codex、Cursor 等
+```
+
+agent 能用命令行时，请用命令行。不能用命令行的 agent 可以用 `super-build mcp`，它是功能相同的 MCP 服务器（17 个工具）。
 
 ## 实测
 

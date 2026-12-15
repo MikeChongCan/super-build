@@ -33,6 +33,10 @@ jobs:
       - run: go build -o "$RUNNER_TEMP/super-build" ./cmd/super-build
       - name: Package
         run: scripts/package.sh 0.0.0-ci "$RUNNER_TEMP/dist"
+      - name: Install the latest release
+        env:
+          SUPER_BUILD_INSTALL_DIR: ${{ runner.temp }}/bin
+        run: ./install.sh && "$RUNNER_TEMP/bin/super-build" version
 
   e2e:
     runs-on: xcode-27 # GitHub-hosted macOS image with Xcode 27

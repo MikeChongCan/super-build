@@ -7,8 +7,18 @@ description: Build, test and run Xcode projects and Swift packages with one comp
 
 Use `super-build` in place of `xcodebuild`. A second worktree then takes most build results from the cache of the first one. Build only projects that you trust: a build runs code from the project.
 
+## Install
+
+When `super-build` is not found, download the installer, read it, then run it. It takes the latest binary from GitHub Releases, checks the SHA-256, and writes to `~/.local/bin`:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/MikeChongCan/super-build/main/install.sh -o "$TMPDIR/super-build-install.sh"
+bash "$TMPDIR/super-build-install.sh"
+```
+
 ## Rules
 
+- Use the CLI. The MCP server is only for agents that have no shell.
 - No command waits for input. In a pipe the output is one JSON document on stdout. Progress is on stderr.
 - Read `ok`, `error_code`, `message` and `next_steps` first. `next_steps` has exact commands or edits. Do the first one that fits.
 - Do not pass `-derivedDataPath`. super-build gives each worktree its own folder.
@@ -60,4 +70,4 @@ super-build xcode build --scheme App --configuration Release -- -quiet
 
 - `super-build schema`: every command, flag, error code, result field and config key as JSON.
 - `super-build targets list`: schemes, packages, simulators and devices.
-- `super-build mcp`: the same functions as an MCP server. Use `job_start` there for long builds. After `job_cancel`, the state is `cancelling` until all processes ended, then `cancelled`.
+- `super-build mcp`: the same functions as an MCP server, for agents without a shell. Use `job_start` there for long builds. After `job_cancel`, the state is `cancelling` until all processes ended, then `cancelled`.

@@ -4,6 +4,11 @@ All important changes are in this file. The format is [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+### Added
+
+- `install.sh` installs the latest binary from GitHub Releases and checks its SHA-256.
+- The agent skill is in `skills/super-build`, so tools that install skills from a repository find it. It says how to install the binary, and to use the CLI before the MCP server.
+
 ## [0.1.0] - 2026-12-15
 
 First version.

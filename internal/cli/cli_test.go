@@ -235,7 +235,7 @@ func TestDocumentedCommands(t *testing.T) {
 	root := (&app{}).root()
 	code := regexp.MustCompile("(?s)```sh\n.*?```|`[^`\n]+`")
 	line := regexp.MustCompile("(?m)^`?super-build ([a-z][^`#\n|]*)")
-	for _, path := range []string{"../skill/SKILL.md", "../../README.md", "../../README.zh-CN.md", "../../AGENTS.md"} {
+	for _, path := range []string{"../../skills/super-build/SKILL.md", "../../README.md", "../../README.zh-CN.md", "../../AGENTS.md"} {
 		data, err := os.ReadFile(path)
 		if err != nil {
 			t.Fatal(err)

@@ -14,7 +14,7 @@ go test -race ./internal/cache ./internal/mcpserver
 scripts/e2e.sh
 ```
 
-Also run `shellcheck scripts/*.sh` after a change of a script, and `actionlint` after a change of a workflow.
+Also run `shellcheck install.sh scripts/*.sh` after a change of a script, and `actionlint` after a change of a workflow.
 
 ## Code
 
@@ -30,7 +30,9 @@ Also run `shellcheck scripts/*.sh` after a change of a script, and `actionlint` 
 | `internal/cache` | Cache folders, locks, deletion |
 | `internal/logparse` | Parser for the output of `xcodebuild` and `swift` |
 | `internal/device` | Start and stop apps on a Mac, simulator or device |
-| `internal/skill` | The SKILL.md for users of super-build |
+| `internal/skill` | `skill install` |
+| `skills/super-build` | The SKILL.md for users of super-build. The binary contains it |
+| `install.sh` | Installs the latest release. `README.md` and the skill link to it on `main` |
 
 ## Rules
 
