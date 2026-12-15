@@ -4,6 +4,19 @@ All important changes are in this file. The format is [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-15
+
+First version.
+
+- `xcode build`, `test`, `build-for-testing`, `test-without-building`, `run`, `app-path` and `clean` use one compilation cache for all git worktrees.
+- Swift macros and package plugins from pinned remote packages are shared between worktrees. All others stay in their own worktree, and the result says why.
+- `spm build` and `spm test` for Swift packages.
+- `init` writes `.super-build.toml`. `doctor` and `targets list` show the state of the Mac and the project.
+- `cache status` and `cache clean`. Only folders that super-build created are deleted.
+- `schema` and `skill` for coding agents, and `mcp` with 17 tools.
+
+Changes between the first commit and this release:
+
 ### Added
 
 - Every build gets the setting `SUPER_BUILD_WORKTREE` with the path of the worktree. Use `$(SUPER_BUILD_WORKTREE)` in `Info.plist` or in target settings instead of `{{worktree}}` in `build_settings`.
@@ -33,14 +46,3 @@ All important changes are in this file. The format is [Keep a Changelog](https:/
 - `xcode run --stop-after` waits for at most 10 seconds for a simulator that does not answer.
 - A second cancel of an MCP job, and the end of the MCP server, wait until the build stopped.
 - `xcode app-path` no longer makes a DerivedData folder that the cleanup cannot delete.
-
-## [0.1.0] - 2026-12-15
-
-First version.
-
-- `xcode build`, `test`, `build-for-testing`, `test-without-building`, `run`, `app-path` and `clean` use one compilation cache for all git worktrees.
-- Swift macros and package plugins from pinned remote packages are shared between worktrees. All others stay in their own worktree, and the result says why.
-- `spm build` and `spm test` for Swift packages.
-- `init` writes `.super-build.toml`. `doctor` and `targets list` show the state of the Mac and the project.
-- `cache status` and `cache clean`. Only folders that super-build created are deleted.
-- `schema` and `skill` for coding agents, and `mcp` with 17 tools.
