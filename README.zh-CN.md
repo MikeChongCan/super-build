@@ -52,7 +52,7 @@ super-build xcode test
 | worktree A，空缓存 | 21.4 秒 | 0 / 332 |
 | worktree B，全新 DerivedData | 11.7 秒 | 332 / 332（100 %） |
 
-这是一个带一个远程宏包的小 app，两个 worktree 的源码相同，SwiftPM 已经下载过依赖包。时间每次不同：另一次运行中 B 用了 16.4 秒。你的项目会有不同的数字。
+这是一个带一个远程宏包的小 app，两个 worktree 的源码相同，SwiftPM 已经下载过依赖包。时间每次不同：另一次运行中 B 用了 16.4 秒。在很忙的 Mac 上（平均负载高于 70），两次构建都用了约 21 秒：命中率仍是 100 %，但这个小项目本来就没有多少编译工作可省。你的项目会有不同的数字。
 
 同一个脚本还证明：本地宏不同的两个 worktree 并行构建时各用各的宏；文件夹同名的 worktree 使用不同的 DerivedData；`cache clean` 不会删除不是 super-build 创建的文件夹。
 

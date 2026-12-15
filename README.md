@@ -72,7 +72,7 @@ Xcode asks for approval before it runs a new macro or plugin. super-build does n
 | Worktree A, empty cache | 21.4 s | 0 of 332 |
 | Worktree B, new DerivedData | 11.7 s | 332 of 332 (100 %) |
 
-The project is one small app with one remote macro package. The source in both worktrees was the same, and SwiftPM had downloaded the packages before. The times change between runs: B took 16.4 s in another run. Your project will have other numbers.
+The project is one small app with one remote macro package. The source in both worktrees was the same, and SwiftPM had downloaded the packages before. The times change between runs: B took 16.4 s in another run. On a very busy Mac (load average above 70) both builds took about 21 s: the hit rate stayed at 100 %, but this small project has little compile work to save. Your project will have other numbers.
 
 The same script proves that:
 
