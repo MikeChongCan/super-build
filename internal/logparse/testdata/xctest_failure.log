@@ -1,0 +1,12 @@
+Test Suite 'Selected tests' started at 2026-12-09 14:25:46.704.
+Test Suite 'AppTests.xctest' started at 2026-12-09 14:25:46.704.
+Test Case '-[AppTests.FooTests testPass]' started.
+Test Case '-[AppTests.FooTests testPass]' passed (0.045 seconds).
+Test Case '-[AppTests.FooTests testBar]' started.
+/^wt/AppTests/FooTests.swift:31: error: -[AppTests.FooTests testBar] : XCTAssertEqual failed: ("1") is not equal to ("2")
+Test Case '-[AppTests.FooTests testBar]' failed (0.412 seconds).
+Test Case '-[AppTests.ExportTests testExport4K]' started.
+Test Case '-[AppTests.ExportTests testExport4K]' passed (8.120 seconds).
+Test Suite 'AppTests.xctest' failed at 2026-12-09 14:25:55.300.
+	 Executed 3 tests, with 1 failure (0 unexpected) in 8.577 (8.596) seconds
+** TEST FAILED **

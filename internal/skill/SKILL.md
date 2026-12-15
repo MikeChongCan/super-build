@@ -1,0 +1,61 @@
+---
+name: super-build
+description: Build, test and run Xcode projects and Swift packages with one compilation cache for all git worktrees. Use it instead of xcodebuild or swift build in a repository with an .xcodeproj, .xcworkspace or Package.swift, and when a build in a new worktree is slow.
+---
+
+# super-build
+
+Use `super-build` in place of `xcodebuild`. A second worktree then takes most build results from the cache of the first one. Build only projects that you trust: a build runs code from the project.
+
+## Rules
+
+- No command waits for input. In a pipe the output is one JSON document on stdout. Progress is on stderr.
+- Read `ok`, `error_code`, `message` and `next_steps` first. `next_steps` has exact commands or edits. Do the first one that fits.
+- Do not pass `-derivedDataPath`. super-build gives each worktree its own folder.
+- One worktree can run one build at a time. Different worktrees can build at the same time.
+- The complete log is in `paths.raw_log_path`. Read it only when `errors` is not enough.
+
+## Workflow
+
+```sh
+super-build doctor                 # once per Mac: Xcode, config, disk
+super-build init                   # once per project: writes .super-build.toml
+super-build xcode build
+super-build xcode test --only-testing AppTests/LoginTests/testLogin
+super-build xcode run --stop-after # build, start, read the app log, stop
+super-build xcode app-path         # path of the built app
+super-build spm test --package-path Packages/Core --filter ParserTests
+```
+
+Without a config file, add `--scheme NAME`. Arguments for xcodebuild go after `--`:
+
+```sh
+super-build xcode build --scheme App --configuration Release -- -quiet
+```
+
+## Results
+
+- `errors`, `failing_tests`, `warnings`: the first ones. `summary` has the totals and the number of omitted ones.
+- `cache.hit_rate_pct`: near 100 in a second worktree with the same source.
+- `host_tools.state`: `shared` is the fastest. `isolated` is correct but has a lower hit rate; `reason` says why. `unused`: no Swift packages.
+
+## Exit codes
+
+- 0: success
+- 2: wrong usage or config, or `ambiguous`: choose one of `candidates`
+- 75: `busy`: another run uses the same folder. Wait and run the same command again
+- 124: timeout. Use a larger `--timeout 30m`
+- other: the code of xcodebuild, swift or the app launcher
+
+## Common problems
+
+- `macro_not_trusted`: Xcode wants approval for a macro or plugin. Ask the user before you use `--skip-macro-validation` or `--skip-plugin-validation`.
+- A test cannot open a file and the path starts with `/^wt`: the test uses `#filePath`. Set `prefix_mapping = false` for the scheme in `.super-build.toml`. The hit rate gets lower.
+- `path_has_space`: move the worktree to a path without spaces.
+- Low disk space: `super-build cache status`, then `super-build cache clean`.
+
+## More
+
+- `super-build schema`: every command, flag, error code, result field and config key as JSON.
+- `super-build targets list`: schemes, packages, simulators and devices.
+- `super-build mcp`: the same functions as an MCP server. Use `job_start` there for long builds.

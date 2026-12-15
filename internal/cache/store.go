@@ -1,0 +1,317 @@
+package cache
+
+import (
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"time"
+
+	"golang.org/x/sys/unix"
+
+	"github.com/MikeChongCan/super-build/internal/config"
+	"github.com/MikeChongCan/super-build/internal/model"
+	"github.com/MikeChongCan/super-build/internal/paths"
+)
+
+// Kind is one type of cache folder. It is also the name of the folder in the cache root that
+// contains all folders of this kind.
+type Kind string
+
+const (
+	DerivedData Kind = "dd"
+	CAS         Kind = "cas"
+	HostTools   Kind = "host-tools"
+	Logs        Kind = "logs"
+	trash       Kind = "trash"
+)
+
+// markerFile shows that super-build created a folder. Its modification time is the last use.
+const markerFile = ".super-build-owner"
+
+type marker struct {
+	Tool     string `json:"tool"`
+	Kind     Kind   `json:"kind"`
+	Name     string `json:"name"`
+	Worktree string `json:"worktree,omitempty"`
+}
+
+type fileID struct{ dev, ino uint64 }
+
+// Store is the cache root: <root>/{dd,cas,host-tools,logs}/<name>, plus lock files and trash.
+type Store struct {
+	Root string
+	// userPaths replace the managed folder of a kind. They are never marked and never deleted.
+	userPaths map[Kind]string
+}
+
+// Open checks the folder layout and returns the store. It does not create anything.
+func Open(s config.Settings) (*Store, error) {
+	st := &Store{Root: s.CacheRoot, userPaths: map[Kind]string{}}
+	for kind, p := range map[Kind]string{DerivedData: s.DerivedData, CAS: s.CASPath, HostTools: s.HostToolsRoot} {
+		if p != "" {
+			st.userPaths[kind] = p
+		}
+	}
+	kinds := []Kind{DerivedData, CAS, HostTools}
+	for i, a := range kinds {
+		for _, b := range kinds[i+1:] {
+			pa, pb := st.base(a), st.base(b)
+			if paths.IsSameOrAncestor(pa, pb) || paths.IsSameOrAncestor(pb, pa) {
+				return nil, model.Errorf(model.CodeCacheLayout, "the %s folder %s and the %s folder %s must not contain each other", a, pa, b, pb).
+					Steps("Set SUPER_BUILD_DERIVED_DATA, SUPER_BUILD_CAS_PATH and SUPER_BUILD_HOST_TOOLS_ROOT to separate folders, or unset them")
+			}
+		}
+	}
+	return st, nil
+}
+
+// base returns the folder that holds all units of a kind.
+func (s *Store) base(k Kind) string {
+	if p := s.userPaths[k]; p != "" {
+		return p
+	}
+	return filepath.Join(s.Root, string(k))
+}
+
+// Path returns the folder of one unit. A DerivedData or CAS folder that the user picked is the unit itself.
+func (s *Store) Path(k Kind, name string) string {
+	if p := s.userPaths[k]; p != "" && k != HostTools {
+		return p
+	}
+	return filepath.Join(s.base(k), name)
+}
+
+func (s *Store) lockFile(k Kind, name string) string {
+	id := string(k) + "-" + name
+	if s.userPaths[k] != "" {
+		sum := sha256.Sum256([]byte(s.Path(k, name)))
+		id = "path-" + hex.EncodeToString(sum[:8])
+	}
+	return filepath.Join(s.Root, "locks", id+".lock")
+}
+
+// Lock takes an exclusive lock on one unit.
+func (s *Store) Lock(k Kind, name string, wait time.Duration) (*Lock, error) {
+	return acquire(s.lockFile(k, name), s.Path(k, name), true, wait)
+}
+
+// LockShared takes a shared lock on one unit: many builds can use it, and nothing can delete it.
+func (s *Store) LockShared(k Kind, name string, wait time.Duration) (*Lock, error) {
+	return acquire(s.lockFile(k, name), s.Path(k, name), false, wait)
+}
+
+// LockMachine takes an exclusive lock for work that must run only once on this Mac.
+func (s *Store) LockMachine(name, what string, wait time.Duration) (*Lock, error) {
+	return acquire(filepath.Join(s.Root, "locks", name+".lock"), what, true, wait)
+}
+
+// Ensure creates the folder of a unit when it does not exist, and records its use. The caller
+// holds a lock on the unit. A folder that exists without our marker is used but never marked, so
+// it is never deleted.
+func (s *Store) Ensure(k Kind, name, worktree string) (string, error) {
+	path := s.Path(k, name)
+	if s.userPaths[k] != "" {
+		return path, os.MkdirAll(path, 0o755)
+	}
+	if _, err := os.Lstat(path); errors.Is(err, fs.ErrNotExist) {
+		if err := s.create(path, marker{Tool: "super-build", Kind: k, Name: name, Worktree: worktree}); err != nil {
+			return "", err
+		}
+	} else if err != nil {
+		return "", err
+	}
+	if info, err := os.Stat(path); err != nil || !info.IsDir() {
+		return "", model.Errorf(model.CodeCacheLayout, "%s is not a folder", path).Steps("mv " + path + " " + path + ".old")
+	}
+	if u, err := s.inspect(k, name); err == nil && u.owned {
+		now := time.Now()
+		_ = os.Chtimes(filepath.Join(path, markerFile), now, now)
+	}
+	return path, nil
+}
+
+// create makes the folder and its marker in one atomic step, so a folder without a marker is
+// always a folder that somebody else made.
+func (s *Store) create(path string, m marker) error {
+	for _, dir := range []string{filepath.Dir(path), filepath.Join(s.Root, string(trash))} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return err
+		}
+	}
+	tmp := s.trashPath(newPrefix)
+	if err := os.Mkdir(tmp, 0o755); err != nil {
+		return err
+	}
+	data, err := json.Marshal(m)
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(tmp, markerFile), data, 0o644); err != nil {
+		return err
+	}
+	err = unix.RenamexNp(tmp, path, unix.RENAME_EXCL)
+	if err != nil {
+		// tmp holds only the marker that this call wrote.
+		_ = os.Remove(filepath.Join(tmp, markerFile))
+		_ = os.Remove(tmp)
+	}
+	if errors.Is(err, fs.ErrExist) {
+		return nil // another process created it at the same time
+	}
+	return err
+}
+
+const (
+	newPrefix     = "new-"
+	deletedPrefix = "deleted-"
+)
+
+func (s *Store) trashPath(prefix string) string {
+	return filepath.Join(s.Root, string(trash), prefix+rand.Text()[:12])
+}
+
+// unit is a cache folder as seen at one moment.
+type unit struct {
+	kind     Kind
+	name     string
+	path     string
+	id       fileID
+	owned    bool
+	symlink  bool
+	worktree string
+	lastUsed time.Time
+	bytes    int64 // filled by the callers that need it
+}
+
+// inspect reads the state of a folder without following a symlink.
+func (s *Store) inspect(k Kind, name string) (unit, error) {
+	u := unit{kind: k, name: name, path: s.Path(k, name)}
+	info, err := os.Lstat(u.path)
+	if err != nil {
+		return u, err
+	}
+	u.id = idOf(info)
+	u.symlink = info.Mode()&fs.ModeSymlink != 0
+	u.lastUsed = info.ModTime()
+	if !info.IsDir() || s.userPaths[k] != "" {
+		return u, nil
+	}
+	mpath := filepath.Join(u.path, markerFile)
+	minfo, err := os.Lstat(mpath)
+	if err != nil || !minfo.Mode().IsRegular() {
+		return u, nil
+	}
+	data, err := os.ReadFile(mpath)
+	if err != nil {
+		return u, nil
+	}
+	var m marker
+	if json.Unmarshal(data, &m) != nil || m.Tool != "super-build" {
+		return u, nil
+	}
+	// A folder in the trash has the marker of the place where it was.
+	if k != trash && (m.Kind != k || m.Name != name) {
+		return u, nil
+	}
+	u.owned, u.worktree, u.lastUsed = true, m.Worktree, minfo.ModTime()
+	return u, nil
+}
+
+// list returns all folders of one kind, sorted by name.
+func (s *Store) list(k Kind) []unit {
+	if p := s.userPaths[k]; p != "" && k != HostTools {
+		if u, err := s.inspect(k, filepath.Base(p)); err == nil {
+			return []unit{u}
+		}
+		return nil
+	}
+	entries, _ := os.ReadDir(s.base(k))
+	var out []unit
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), ".") || (!e.IsDir() && e.Type()&fs.ModeSymlink == 0) {
+			continue
+		}
+		if u, err := s.inspect(k, e.Name()); err == nil {
+			out = append(out, u)
+		}
+	}
+	return out
+}
+
+func (u unit) orphaned() bool {
+	if u.worktree == "" {
+		return false
+	}
+	_, err := os.Stat(u.worktree)
+	return errors.Is(err, fs.ErrNotExist)
+}
+
+func idOf(info os.FileInfo) fileID {
+	st, ok := info.Sys().(*syscall.Stat_t)
+	if !ok {
+		return fileID{}
+	}
+	return fileID{dev: uint64(st.Dev), ino: st.Ino}
+}
+
+// DiskFree returns the free bytes of the volume that holds path, or of its nearest existing parent.
+func DiskFree(path string) int64 {
+	for {
+		var st unix.Statfs_t
+		if err := unix.Statfs(path, &st); err == nil {
+			return int64(st.Bavail) * int64(st.Bsize)
+		}
+		parent := filepath.Dir(path)
+		if parent == path {
+			return 0
+		}
+		path = parent
+	}
+}
+
+// diskUsage returns the allocated bytes of a folder. It counts a hard-linked file once.
+func diskUsage(root string) int64 {
+	seen := map[fileID]bool{}
+	var blocks int64
+	_ = filepath.WalkDir(root, func(_ string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		info, err := d.Info()
+		if err != nil {
+			return nil
+		}
+		st, ok := info.Sys().(*syscall.Stat_t)
+		if !ok {
+			return nil
+		}
+		if st.Nlink > 1 && !info.IsDir() {
+			id := idOf(info)
+			if seen[id] {
+				return nil
+			}
+			seen[id] = true
+		}
+		blocks += st.Blocks
+		return nil
+	})
+	return blocks * 512
+}
+
+// NewLog returns the path of a new raw log in the log folder `name`. The caller holds a shared
+// lock on the folder.
+func (s *Store) NewLog(name, worktree, label string, now time.Time) (string, error) {
+	dir, err := s.Ensure(Logs, name, worktree)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, fmt.Sprintf("%s-%s-%s.log", now.UTC().Format("20060102T150405Z"), label, rand.Text()[:6])), nil
+}

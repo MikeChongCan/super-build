@@ -1,0 +1,7 @@
+/super-build
+/dist/
+/.claude/
+.DS_Store
+DerivedData/
+.build/
+xcuserdata/

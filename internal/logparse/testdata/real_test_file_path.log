@@ -1,0 +1,631 @@
+Command line invocation:
+    /Applications/Xcode-27.3.0.app/Contents/Developer/usr/bin/xcodebuild -project RemoteMacroApp.xcodeproj -scheme RemoteMacroApp -derivedDataPath /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd -configuration Debug -destination platform=macOS,arch=arm64 -skipMacroValidation -onlyUsePacka [cut]
+
+Build settings from command line:
+    ALTERNATE_LINKER_PATH = $(SUPER_BUILD_HOST_LD_$(PRODUCT_TYPE:identifier))
+    CLANG_ENABLE_COMPILE_CACHE = YES
+    CLANG_ENABLE_PREFIX_MAPPING = YES
+    CLANG_ENABLE_PROJECT_PREFIX_MAPPING = NO
+    CLANG_OTHER_PREFIX_MAPPINGS = $(inherited) /Users/USER/repo=/^wt /Users/USER/repo=/^wt /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd=/^dd /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd=/^dd
+    COMPILATION_CACHE_CAS_PATH = /Users/USER/Library/Caches/super-build/cas/compilation-cache
+    COMPILATION_CACHE_ENABLE_CACHING = YES
+    COMPILATION_CACHE_KEEP_CAS_DIRECTORY = YES
+    COMPILATION_CACHE_LIMIT_SIZE = 64424509440
+    COMPILER_INDEX_STORE_ENABLE = NO
+    CONFIGURATION_BUILD_DIR = $(SUPER_BUILD_HOST_DIR_$(PRODUCT_TYPE:identifier):default=$(BUILD_DIR)/$(CONFIGURATION)$(EFFECTIVE_PLATFORM_NAME))
+    FRAMEWORK_SEARCH_PATHS = $(inherited) $(SUPER_BUILD_HOST_SEARCH_$(PRODUCT_TYPE:identifier))
+    INDEX_ENABLE_DATA_STORE = NO
+    LIBRARY_SEARCH_PATHS = $(inherited) $(SUPER_BUILD_HOST_SEARCH_$(PRODUCT_TYPE:identifier))
+    SUPER_BUILD_HOST_DIR_com_apple_product_type_tool_host_build = /Users/USER/Library/Caches/super-build/host-tools/0a09d18c20439c37
+    SUPER_BUILD_HOST_LD_com_apple_product_type_tool_host_build = /Users/USER/Library/Caches/super-build/host-tools/host-tool-ld-b7bea73a.sh
+    SUPER_BUILD_HOST_SEARCH_com_apple_product_type_tool_host_build = $(BUILD_DIR)/$(CONFIGURATION)$(EFFECTIVE_PLATFORM_NAME)
+    SWIFT_ENABLE_COMPILE_CACHE = YES
+    SWIFT_ENABLE_PREFIX_MAPPING = YES
+    SWIFT_ENABLE_PROJECT_PREFIX_MAPPING = NO
+    SWIFT_INCLUDE_PATHS = $(inherited) $(SUPER_BUILD_HOST_SEARCH_$(PRODUCT_TYPE:identifier))
+    SWIFT_OTHER_PREFIX_MAPPINGS = $(inherited) /Users/USER/repo=/^wt /Users/USER/repo=/^wt /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd=/^dd /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd=/^dd
+
+Resolve Package Graph
+
+
+Resolved source packages:
+  swift-case-paths: https://github.com/pointfreeco/swift-case-paths @ 1.9.3
+  swift-syntax: https://github.com/swiftlang/swift-syntax @ 604.0.0
+  swift-issue-reporting: https://github.com/pointfreeco/swift-issue-reporting @ 2.1.2
+
+ComputePackagePrebuildTargetDependencyGraph
+
+Prepare packages
+
+CreateBuildRequest
+
+SendProjectDescription
+
+CreateBuildOperation
+
+ComputeTargetDependencyGraph
+note: Building targets in dependency order
+note: Target dependency graph (34 targets)
+    Target 'Tests' in project 'RemoteMacroApp' (no dependencies)
+    Target 'RemoteMacroApp' in project 'RemoteMacroApp'
+        ➜ Explicit dependency on target 'CasePaths-product' in project 'swift-case-paths'
+    Target 'CasePaths-product' in project 'swift-case-paths'
+        ➜ Explicit dependency on target 'CasePaths' in project 'swift-case-paths'
+        ➜ Explicit dependency on target 'CasePathsCore' in project 'swift-case-paths'
+        ➜ Explicit dependency on target 'CasePathsMacros' in project 'swift-case-paths'
+        ➜ Explicit dependency on target 'IssueReporting-product' in project 'swift-issue-reporting'
+    Target 'CasePaths' in project 'swift-case-paths'
+        ➜ Explicit dependency on target 'CasePathsCore' in project 'swift-case-paths'
+        ➜ Explicit dependency on target 'CasePathsMacros' in project 'swift-case-paths'
+        ➜ Explicit dependency on target 'IssueReporting-product' in project 'swift-issue-reporting'
+    Target 'CasePathsMacros' in project 'swift-case-paths'
+        ➜ Explicit dependency on target 'CasePathsMacrosSupport' in project 'swift-case-paths'
+        ➜ Explicit dependency on target 'SwiftSyntaxMacros-product' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftCompilerPlugin-product' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftDiagnostics-product' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax-product' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntaxBuilder-product' in project 'swift-syntax'
+    Target 'CasePathsMacrosSupport' in project 'swift-case-paths'
+        ➜ Explicit dependency on target 'SwiftSyntaxMacros-product' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftCompilerPlugin-product' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftDiagnostics-product' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax-product' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntaxBuilder-product' in project 'swift-syntax'
+    Target 'SwiftSyntaxBuilder-product' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntaxBuilder' in project 'swift-syntax'
+        ➜ Explicit dependency on target '_SwiftSyntaxCShims' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax509' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax510' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax600' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax601' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax602' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax603' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax604' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftBasicFormat' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftParser' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftDiagnostics' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftParserDiagnostics' in project 'swift-syntax'
+    Target 'SwiftSyntax-product' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax' in project 'swift-syntax'
+        ➜ Explicit dependency on target '_SwiftSyntaxCShims' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax509' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax510' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax600' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax601' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax602' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax603' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax604' in project 'swift-syntax'
+    Target 'SwiftDiagnostics-product' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftDiagnostics' in project 'swift-syntax'
+        ➜ Explicit dependency on target '_SwiftSyntaxCShims' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax509' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax510' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax600' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax601' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax602' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax603' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax604' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax' in project 'swift-syntax'
+    Target 'SwiftCompilerPlugin-product' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftCompilerPlugin' in project 'swift-syntax'
+        ➜ Explicit dependency on target '_SwiftSyntaxCShims' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax509' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax510' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax600' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax601' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax602' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax603' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax604' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftDiagnostics' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftParser' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftOperators' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftBasicFormat' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftParserDiagnostics' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntaxBuilder' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftIfConfig' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntaxMacros' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntaxMacroExpansion' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftCompilerPluginMessageHandling' in project 'swift-syntax'
+    Target 'SwiftCompilerPlugin' in project 'swift-syntax'
+        ➜ Explicit dependency on target '_SwiftSyntaxCShims' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax509' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax510' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax600' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax601' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax602' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax603' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax604' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftDiagnostics' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftParser' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftOperators' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftBasicFormat' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftParserDiagnostics' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntaxBuilder' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftIfConfig' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntaxMacros' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntaxMacroExpansion' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftCompilerPluginMessageHandling' in project 'swift-syntax'
+    Target 'SwiftCompilerPluginMessageHandling' in project 'swift-syntax'
+        ➜ Explicit dependency on target '_SwiftSyntaxCShims' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax509' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax510' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax600' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax601' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax602' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax603' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax604' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftDiagnostics' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftParser' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftOperators' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftBasicFormat' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftParserDiagnostics' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntaxBuilder' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftIfConfig' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntaxMacros' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntaxMacroExpansion' in project 'swift-syntax'
+    Target 'SwiftSyntaxMacroExpansion' in project 'swift-syntax'
+        ➜ Explicit dependency on target '_SwiftSyntaxCShims' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax509' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax510' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax600' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax601' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax602' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax603' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax604' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftBasicFormat' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftParser' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftDiagnostics' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftParserDiagnostics' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntaxBuilder' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftOperators' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftIfConfig' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntaxMacros' in project 'swift-syntax'
+    Target 'SwiftSyntaxMacros-product' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntaxMacros' in project 'swift-syntax'
+        ➜ Explicit dependency on target '_SwiftSyntaxCShims' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax509' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax510' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax600' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax601' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax602' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax603' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax604' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftDiagnostics' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftBasicFormat' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftParser' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftParserDiagnostics' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntaxBuilder' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftOperators' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftIfConfig' in project 'swift-syntax'
+    Target 'SwiftSyntaxMacros' in project 'swift-syntax'
+        ➜ Explicit dependency on target '_SwiftSyntaxCShims' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax509' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax510' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax600' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax601' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax602' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax603' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax604' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftDiagnostics' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftBasicFormat' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftParser' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftParserDiagnostics' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntaxBuilder' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftOperators' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftIfConfig' in project 'swift-syntax'
+    Target 'SwiftIfConfig' in project 'swift-syntax'
+        ➜ Explicit dependency on target '_SwiftSyntaxCShims' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax509' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax510' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax600' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax601' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax602' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax603' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax604' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftBasicFormat' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftParser' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftDiagnostics' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftParserDiagnostics' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntaxBuilder' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftOperators' in project 'swift-syntax'
+    Target 'SwiftOperators' in project 'swift-syntax'
+        ➜ Explicit dependency on target '_SwiftSyntaxCShims' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax509' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax510' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax600' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax601' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax602' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax603' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax604' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftDiagnostics' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftParser' in project 'swift-syntax'
+    Target 'SwiftSyntaxBuilder' in project 'swift-syntax'
+        ➜ Explicit dependency on target '_SwiftSyntaxCShims' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax509' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax510' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax600' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax601' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax602' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax603' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax604' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftBasicFormat' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftParser' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftDiagnostics' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftParserDiagnostics' in project 'swift-syntax'
+    Target 'SwiftParserDiagnostics' in project 'swift-syntax'
+        ➜ Explicit dependency on target '_SwiftSyntaxCShims' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax509' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax510' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax600' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax601' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax602' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax603' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax604' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftBasicFormat' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftDiagnostics' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftParser' in project 'swift-syntax'
+    Target 'SwiftParser' in project 'swift-syntax'
+        ➜ Explicit dependency on target '_SwiftSyntaxCShims' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax509' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax510' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax600' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax601' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax602' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax603' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax604' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax' in project 'swift-syntax'
+    Target 'SwiftBasicFormat' in project 'swift-syntax'
+        ➜ Explicit dependency on target '_SwiftSyntaxCShims' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax509' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax510' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax600' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax601' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax602' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax603' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax604' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax' in project 'swift-syntax'
+    Target 'SwiftDiagnostics' in project 'swift-syntax'
+        ➜ Explicit dependency on target '_SwiftSyntaxCShims' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax509' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax510' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax600' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax601' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax602' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax603' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax604' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax' in project 'swift-syntax'
+    Target 'SwiftSyntax' in project 'swift-syntax'
+        ➜ Explicit dependency on target '_SwiftSyntaxCShims' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax509' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax510' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax600' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax601' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax602' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax603' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax604' in project 'swift-syntax'
+    Target 'SwiftSyntax604' in project 'swift-syntax' (no dependencies)
+    Target 'SwiftSyntax603' in project 'swift-syntax' (no dependencies)
+    Target 'SwiftSyntax602' in project 'swift-syntax' (no dependencies)
+    Target 'SwiftSyntax601' in project 'swift-syntax' (no dependencies)
+    Target 'SwiftSyntax600' in project 'swift-syntax' (no dependencies)
+    Target 'SwiftSyntax510' in project 'swift-syntax' (no dependencies)
+    Target 'SwiftSyntax509' in project 'swift-syntax' (no dependencies)
+    Target '_SwiftSyntaxCShims' in project 'swift-syntax' (no dependencies)
+    Target 'CasePathsCore' in project 'swift-case-paths'
+        ➜ Explicit dependency on target 'IssueReporting-product' in project 'swift-issue-reporting'
+    Target 'IssueReporting-product' in project 'swift-issue-reporting'
+        ➜ Explicit dependency on target 'IssueReporting' in project 'swift-issue-reporting'
+    Target 'IssueReporting' in project 'swift-issue-reporting' (no dependencies)
+
+GatherProvisioningInputs
+
+CreateBuildDescription
+
+ExecuteExternalTool /Applications/Xcode-27.3.0.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/clang -v -E -dM -arch arm64 -isysroot /Applications/Xcode-27.3.0.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX27.3.sdk -x c -c /dev/null
+
+ExecuteExternalTool /Applications/Xcode-27.3.0.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/swiftc --version
+
+ExecuteExternalTool /Applications/Xcode-27.3.0.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/clang -v -E -dM -isysroot /Applications/Xcode-27.3.0.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX27.3.sdk -x c -c /dev/null
+
+ExecuteExternalTool /Applications/Xcode-27.3.0.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/ld -version_details
+
+ReadFileContents /Applications/Xcode-27.3.0.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/share/docc/features.json
+
+Build description signature: 4a4e6d977e52e7b5c6af4b20f753ef90
+Build description path: /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/Build/Intermediates.noindex/XCBuildData/4a4e6d977e52e7b5c6af4b20f753ef90.xcbuilddata
+ValidateCAS /Users/USER/Library/Caches/super-build/cas/compilation-cache/builtin /Applications/Xcode-27.3.0.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/llvm-cas
+validation skipped
+
+WriteCASConfig /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/Build/Intermediates.noindex/RemoteMacroApp.build/Debug/Tests.build/.cas-config
+    cd /Users/USER/repo/RemoteMacroApp.xcodeproj
+    write-file /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/Build/Intermediates.noindex/RemoteMacroApp.build/Debug/Tests.build/.cas-config
+
+WriteCompilePrefixMap /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/Build/Intermediates.noindex/RemoteMacroApp.build/Debug/Tests.build/compilation-prefix-map.json
+    cd /Users/USER/repo/RemoteMacroApp.xcodeproj
+    write-file /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/Build/Intermediates.noindex/RemoteMacroApp.build/Debug/Tests.build/compilation-prefix-map.json
+
+ClangStatCache /Applications/Xcode-27.3.0.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/clang-stat-cache /Applications/Xcode-27.3.0.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX27.3.sdk /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/SDKStatCa [cut]
+    cd /Users/USER/repo/RemoteMacroApp.xcodeproj
+    /Applications/Xcode-27.3.0.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/clang-stat-cache /Applications/Xcode-27.3.0.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX27.3.sdk -o /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/SDKStatCaches.noi [cut]
+
+WriteAuxiliaryFile /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/Build/Intermediates.noindex/RemoteMacroApp.build/Debug/Tests.build/empty-Tests.plist (in target 'Tests' from project 'RemoteMacroApp')
+    cd /Users/USER/repo
+    write-file /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/Build/Intermediates.noindex/RemoteMacroApp.build/Debug/Tests.build/empty-Tests.plist
+
+WriteAuxiliaryFile /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/Build/Intermediates.noindex/RemoteMacroApp.build/Debug/Tests.build/Tests.hmap (in target 'Tests' from project 'RemoteMacroApp')
+    cd /Users/USER/repo
+    write-file /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/Build/Intermediates.noindex/RemoteMacroApp.build/Debug/Tests.build/Tests.hmap
+
+WriteAuxiliaryFile /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/Build/Intermediates.noindex/RemoteMacroApp.build/Debug/Tests.build/Tests.DependencyMetadataFileList (in target 'Tests' from project 'RemoteMacroApp')
+    cd /Users/USER/repo
+    write-file /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/Build/Intermediates.noindex/RemoteMacroApp.build/Debug/Tests.build/Tests.DependencyMetadataFileList
+
+WriteAuxiliaryFile /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/Build/Intermediates.noindex/RemoteMacroApp.build/Debug/Tests.build/Tests.DependencyStaticMetadataFileList (in target 'Tests' from project 'RemoteMacroApp')
+    cd /Users/USER/repo
+    write-file /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/Build/Intermediates.noindex/RemoteMacroApp.build/Debug/Tests.build/Tests.DependencyStaticMetadataFileList
+
+WriteAuxiliaryFile /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/Build/Intermediates.noindex/RemoteMacroApp.build/Debug/Tests.build/Tests-project-headers.hmap (in target 'Tests' from project 'RemoteMacroApp')
+    cd /Users/USER/repo
+    write-file /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/Build/Intermediates.noindex/RemoteMacroApp.build/Debug/Tests.build/Tests-project-headers.hmap
+
+WriteAuxiliaryFile /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/Build/Intermediates.noindex/RemoteMacroApp.build/Debug/Tests.build/Tests-generated-files.hmap (in target 'Tests' from project 'RemoteMacroApp')
+    cd /Users/USER/repo
+    write-file /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/Build/Intermediates.noindex/RemoteMacroApp.build/Debug/Tests.build/Tests-generated-files.hmap
+
+WriteAuxiliaryFile /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/Build/Intermediates.noindex/RemoteMacroApp.build/Debug/Tests.build/Tests-own-target-headers.hmap (in target 'Tests' from project 'RemoteMacroApp')
+    cd /Users/USER/repo
+    write-file /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/Build/Intermediates.noindex/RemoteMacroApp.build/Debug/Tests.build/Tests-own-target-headers.hmap
+
+WriteAuxiliaryFile /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/Build/Intermediates.noindex/RemoteMacroApp.build/Debug/Tests.build/Tests-all-target-headers.hmap (in target 'Tests' from project 'RemoteMacroApp')
+    cd /Users/USER/repo
+    write-file /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/Build/Intermediates.noindex/RemoteMacroApp.build/Debug/Tests.build/Tests-all-target-headers.hmap
+
+WriteAuxiliaryFile /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/Build/Intermediates.noindex/RemoteMacroApp.build/Debug/Tests.build/Tests-all-non-framework-target-headers.hmap (in target 'Tests' from project 'RemoteMacroApp')
+    cd /Users/USER/repo
+    write-file /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/Build/Intermediates.noindex/RemoteMacroApp.build/Debug/Tests.build/Tests-all-non-framework-target-headers.hmap
+
+MkDir /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/Build/Products/Debug/Tests.xctest (in target 'Tests' from project 'RemoteMacroApp')
+    cd /Users/USER/repo
+    /bin/mkdir -p /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/Build/Products/Debug/Tests.xctest
+
+MkDir /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/Build/Products/Debug/Tests.xctest/Contents (in target 'Tests' from project 'RemoteMacroApp')
+    cd /Users/USER/repo
+    /bin/mkdir -p /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/Build/Products/Debug/Tests.xctest/Contents
+
+WriteAuxiliaryFile /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/Build/Intermediates.noindex/RemoteMacroApp.build/Debug/Tests.build/Objects-normal/arm64/Tests.SwiftConstValuesFileList (in target 'Tests' from project 'RemoteMacroApp')
+    cd /Users/USER/repo
+    write-file /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/Build/Intermediates.noindex/RemoteMacroApp.build/Debug/Tests.build/Objects-normal/arm64/Tests.SwiftConstValuesFileList
+
+WriteAuxiliaryFile /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/Build/Intermediates.noindex/RemoteMacroApp.build/Debug/Tests.build/Objects-normal/arm64/Tests.LinkFileList (in target 'Tests' from project 'RemoteMacroApp')
+    cd /Users/USER/repo
+    write-file /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/Build/Intermediates.noindex/RemoteMacroApp.build/Debug/Tests.build/Objects-normal/arm64/Tests.LinkFileList
+
+WriteAuxiliaryFile /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/Build/Intermediates.noindex/RemoteMacroApp.build/Debug/Tests.build/Objects-normal/arm64/Tests.SwiftFileList (in target 'Tests' from project 'RemoteMacroApp')
+    cd /Users/USER/repo
+    write-file /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/Build/Intermediates.noindex/RemoteMacroApp.build/Debug/Tests.build/Objects-normal/arm64/Tests.SwiftFileList
+
+WriteAuxiliaryFile /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/Build/Intermediates.noindex/RemoteMacroApp.build/Debug/Tests.build/Objects-normal/arm64/Tests_const_extract_protocols.json (in target 'Tests' from project 'RemoteMacroApp')
+    cd /Users/USER/repo
+    write-file /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/Build/Intermediates.noindex/RemoteMacroApp.build/Debug/Tests.build/Objects-normal/arm64/Tests_const_extract_protocols.json
+
+WriteAuxiliaryFile /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/Build/Intermediates.noindex/RemoteMacroApp.build/Debug/Tests.build/Objects-normal/arm64/Tests-OutputFileMap.json (in target 'Tests' from project 'RemoteMacroApp')
+    cd /Users/USER/repo
+    write-file /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/Build/Intermediates.noindex/RemoteMacroApp.build/Debug/Tests.build/Objects-normal/arm64/Tests-OutputFileMap.json
+
+MkDir /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/Build/Products/Debug/Tests.xctest/Contents/MacOS (in target 'Tests' from project 'RemoteMacroApp')
+    cd /Users/USER/repo
+    /bin/mkdir -p /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/Build/Products/Debug/Tests.xctest/Contents/MacOS
+
+ProcessInfoPlistFile /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/Build/Products/Debug/Tests.xctest/Contents/Info.plist /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/Build/Intermediates.noindex/RemoteMacroApp.build/Debug/Tests.build/empty-Tests.plist (in target 'Tests' fro [cut]
+    cd /Users/USER/repo
+    builtin-infoPlistUtility /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/Build/Intermediates.noindex/RemoteMacroApp.build/Debug/Tests.build/empty-Tests.plist -producttype com.apple.product-type.bundle.unit-test -expandbuildsettings -platform macosx -o /Users/USER/Library/Caches/super- [cut]
+
+SwiftDriver Tests normal arm64 com.apple.xcode.tools.swift.compiler (in target 'Tests' from project 'RemoteMacroApp')
+    cd /Users/USER/repo
+    builtin-SwiftDriver -- /Applications/Xcode-27.3.0.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/swiftc -module-name Tests -Onone @/Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/Build/Intermediates.noindex/RemoteMacroApp.build/Debug/Tests.build/Objects-normal/arm6 [cut]
+
+Ld /Users/USER/Library/Caches/super-build/host-tools/0a09d18c20439c37/CasePathsMacros normal (in target 'CasePathsMacros' from project 'swift-case-paths')
+    cd /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/SourcePackages/checkouts/swift-case-paths
+    /Applications/Xcode-27.3.0.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/swiftc -Xlinker -reproducible -target arm64-apple-macos12.0 -emit-executable -sdk /Applications/Xcode-27.3.0.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX27.3.sdk -suppress-warn [cut]
+
+RegisterExecutionPolicyException /Users/USER/Library/Caches/super-build/host-tools/0a09d18c20439c37/CasePathsMacros (in target 'CasePathsMacros' from project 'swift-case-paths')
+    cd /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/SourcePackages/checkouts/swift-case-paths
+    builtin-RegisterExecutionPolicyException /Users/USER/Library/Caches/super-build/host-tools/0a09d18c20439c37/CasePathsMacros
+
+SwiftDriver CasePaths normal arm64 com.apple.xcode.tools.swift.compiler (in target 'CasePaths' from project 'swift-case-paths')
+    cd /Users/USER/repo/RemoteMacroApp.xcodeproj
+    builtin-SwiftDriver -- /Applications/Xcode-27.3.0.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/swiftc -parse-as-library -module-name CasePaths -Onone @/Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/Build/Intermediates.noindex/swift-case-paths.build/Debug/CasePat [cut]
+
+SwiftDriver\ Compilation\ Requirements CasePaths normal arm64 com.apple.xcode.tools.swift.compiler (in target 'CasePaths' from project 'swift-case-paths')
+    cd /Users/USER/repo/RemoteMacroApp.xcodeproj
+    builtin-Swift-Compilation-Requirements -- /Applications/Xcode-27.3.0.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/swiftc -parse-as-library -module-name CasePaths -Onone @/Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/Build/Intermediates.noindex/swift-case-paths. [cut]
+
+SwiftDriver\ Compilation CasePaths normal arm64 com.apple.xcode.tools.swift.compiler (in target 'CasePaths' from project 'swift-case-paths')
+    cd /Users/USER/repo/RemoteMacroApp.xcodeproj
+    builtin-Swift-Compilation -- /Applications/Xcode-27.3.0.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/swiftc -parse-as-library -module-name CasePaths -Onone @/Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/Build/Intermediates.noindex/swift-case-paths.build/Debug/C [cut]
+
+SwiftExplicitDependencyCompileModuleFromInterface arm64 /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/Build/Intermediates.noindex/SwiftExplicitPrecompiledModules/Testing-1GIHTZ3CWJRMA.swiftmodule
+Cache miss
+
+SwiftCachingPruneData /Users/USER/Library/Caches/super-build/cas/compilation-cache/builtin /Applications/Xcode-27.3.0.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/swiftc
+
+ProcessProductPackaging "" /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/Build/Intermediates.noindex/RemoteMacroApp.build/Debug/RemoteMacroApp.build/RemoteMacroApp.app.xcent (in target 'RemoteMacroApp' from project 'RemoteMacroApp')
+    cd /Users/USER/repo
+    
+    Entitlements:
+    
+    {
+    "com.apple.security.get-task-allow" = 1;
+}
+    
+    builtin-productPackagingUtility -entitlements -format xml -o /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/Build/Intermediates.noindex/RemoteMacroApp.build/Debug/RemoteMacroApp.build/RemoteMacroApp.app.xcent
+
+ProcessProductPackagingDER /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/Build/Intermediates.noindex/RemoteMacroApp.build/Debug/RemoteMacroApp.build/RemoteMacroApp.app.xcent /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/Build/Intermediates.noindex/RemoteMacroApp.build/Debug [cut]
+    cd /Users/USER/repo
+    /usr/bin/derq query -f xml -i /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/Build/Intermediates.noindex/RemoteMacroApp.build/Debug/RemoteMacroApp.build/RemoteMacroApp.app.xcent -o /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/Build/Intermediates.noindex/RemoteMacroApp.b [cut]
+
+SwiftDriver RemoteMacroApp normal arm64 com.apple.xcode.tools.swift.compiler (in target 'RemoteMacroApp' from project 'RemoteMacroApp')
+    cd /Users/USER/repo
+    builtin-SwiftDriver -- /Applications/Xcode-27.3.0.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/swiftc -module-name RemoteMacroApp -Onone @/Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/Build/Intermediates.noindex/RemoteMacroApp.build/Debug/RemoteMacroApp.build/O [cut]
+
+ProcessInfoPlistFile /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/Build/Products/Debug/RemoteMacroApp.app/Contents/Info.plist /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/Build/Intermediates.noindex/RemoteMacroApp.build/Debug/RemoteMacroApp.build/empty-RemoteMacroApp.plis [cut]
+    cd /Users/USER/repo
+    builtin-infoPlistUtility /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/Build/Intermediates.noindex/RemoteMacroApp.build/Debug/RemoteMacroApp.build/empty-RemoteMacroApp.plist -producttype com.apple.product-type.application -genpkginfo /Users/USER/Library/Caches/super-build/dd/wt-repo [cut]
+
+SwiftExplicitDependencyCompileModuleFromInterface arm64 /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/Build/Intermediates.noindex/SwiftExplicitPrecompiledModules/_Testing_Foundation-3MOTF6JWLSAJ7.swiftmodule
+Cache miss
+
+SwiftDriver\ Compilation\ Requirements RemoteMacroApp normal arm64 com.apple.xcode.tools.swift.compiler (in target 'RemoteMacroApp' from project 'RemoteMacroApp')
+    cd /Users/USER/repo
+    builtin-Swift-Compilation-Requirements -- /Applications/Xcode-27.3.0.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/swiftc -module-name RemoteMacroApp -Onone @/Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/Build/Intermediates.noindex/RemoteMacroApp.build/Debug/Rem [cut]
+
+SwiftDriver\ Compilation RemoteMacroApp normal arm64 com.apple.xcode.tools.swift.compiler (in target 'RemoteMacroApp' from project 'RemoteMacroApp')
+    cd /Users/USER/repo
+    builtin-Swift-Compilation -- /Applications/Xcode-27.3.0.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/swiftc -module-name RemoteMacroApp -Onone @/Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/Build/Intermediates.noindex/RemoteMacroApp.build/Debug/RemoteMacroApp.b [cut]
+
+CopySwiftLibs /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/Build/Products/Debug/RemoteMacroApp.app (in target 'RemoteMacroApp' from project 'RemoteMacroApp')
+    cd /Users/USER/repo
+    builtin-swiftStdLibTool --copy --verbose --sign - --scan-executable /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/Build/Products/Debug/RemoteMacroApp.app/Contents/MacOS/RemoteMacroApp.debug.dylib --scan-folder /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/Build/Products [cut]
+
+CodeSign /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/Build/Products/Debug/RemoteMacroApp.app (in target 'RemoteMacroApp' from project 'RemoteMacroApp')
+    cd /Users/USER/repo
+    
+    Signing Identity:     "Sign to Run Locally"
+    
+    /usr/bin/codesign --force --sign - --entitlements /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/Build/Intermediates.noindex/RemoteMacroApp.build/Debug/RemoteMacroApp.build/RemoteMacroApp.app.xcent --timestamp\=none --generate-entitlement-der --strip-disallowed-xattrs /Users/USER/Lib [cut]
+/Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/Build/Products/Debug/RemoteMacroApp.app: replacing existing signature
+
+Validate /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/Build/Products/Debug/RemoteMacroApp.app (in target 'RemoteMacroApp' from project 'RemoteMacroApp')
+    cd /Users/USER/repo
+    builtin-validationUtility /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/Build/Products/Debug/RemoteMacroApp.app -no-validate-extension -infoplist-subpath Contents/Info.plist
+
+RegisterWithLaunchServices /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/Build/Products/Debug/RemoteMacroApp.app (in target 'RemoteMacroApp' from project 'RemoteMacroApp')
+    cd /Users/USER/repo
+    builtin-lsregisterurl --record-path /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/Build/Intermediates.noindex/XCBuildData/registered-launchservices.txt -- /System/Library/Frameworks/CoreServices.framework/Versions/Current/Frameworks/LaunchServices.framework/Versions/Current/Support/ [cut]
+
+SwiftEmitModule normal arm64 Emitting\ module\ for\ Tests (in target 'Tests' from project 'RemoteMacroApp')
+
+SwiftCompile normal arm64 (in target 'Tests' from project 'RemoteMacroApp')
+    cd /Users/USER/repo
+    
+
+Cache miss
+SwiftCompile normal arm64 Compiling\ FixtureTests.swift /Users/USER/repo/Tests/FixtureTests.swift (in target 'Tests' from project 'RemoteMacroApp')
+
+SwiftCompile normal arm64 /Users/USER/repo/Tests/FixtureTests.swift (in target 'Tests' from project 'RemoteMacroApp')
+    cd /Users/USER/repo
+    builtin-SwiftPerFileCompile FixtureTests.swift
+
+Cache miss
+SwiftDriverJobDiscovery normal arm64 Emitting module for Tests (in target 'Tests' from project 'RemoteMacroApp')
+
+SwiftDriver\ Compilation\ Requirements Tests normal arm64 com.apple.xcode.tools.swift.compiler (in target 'Tests' from project 'RemoteMacroApp')
+    cd /Users/USER/repo
+    builtin-Swift-Compilation-Requirements -- /Applications/Xcode-27.3.0.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/swiftc -module-name Tests -Onone @/Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/Build/Intermediates.noindex/RemoteMacroApp.build/Debug/Tests.build/ [cut]
+
+SwiftMergeGeneratedHeaders /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/Build/Intermediates.noindex/RemoteMacroApp.build/Debug/Tests.build/DerivedSources/Tests-Swift.h /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/Build/Intermediates.noindex/RemoteMacroApp.build/Debug/Test [cut]
+    cd /Users/USER/repo
+    builtin-swiftHeaderTool -arch arm64 /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/Build/Intermediates.noindex/RemoteMacroApp.build/Debug/Tests.build/Objects-normal/arm64/Tests-Swift.h -o /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/Build/Intermediates.noindex/RemoteMac [cut]
+
+Copy /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/Build/Products/Debug/Tests.swiftmodule/arm64-apple-macos.swiftmodule /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/Build/Intermediates.noindex/RemoteMacroApp.build/Debug/Tests.build/Objects-normal/arm64/Tests.swiftmodule (i [cut]
+    cd /Users/USER/repo
+    builtin-copy -exclude .DS_Store -exclude CVS -exclude .svn -exclude .git -exclude .hg -strip-unsigned-binaries -strip-deterministic -strip-tool /Applications/Xcode-27.3.0.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/strip -resolve-src-symlinks -rename /Users/USER/Library/Ca [cut]
+
+Copy /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/Build/Products/Debug/Tests.swiftmodule/arm64-apple-macos.swiftdoc /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/Build/Intermediates.noindex/RemoteMacroApp.build/Debug/Tests.build/Objects-normal/arm64/Tests.swiftdoc (in targ [cut]
+    cd /Users/USER/repo
+    builtin-copy -exclude .DS_Store -exclude CVS -exclude .svn -exclude .git -exclude .hg -strip-unsigned-binaries -strip-deterministic -strip-tool /Applications/Xcode-27.3.0.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/strip -resolve-src-symlinks -rename /Users/USER/Library/Ca [cut]
+
+Copy /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/Build/Products/Debug/Tests.swiftmodule/Project/arm64-apple-macos.swiftsourceinfo /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/Build/Intermediates.noindex/RemoteMacroApp.build/Debug/Tests.build/Objects-normal/arm64/Tests.sw [cut]
+    cd /Users/USER/repo
+    builtin-copy -exclude .DS_Store -exclude CVS -exclude .svn -exclude .git -exclude .hg -strip-unsigned-binaries -strip-deterministic -strip-tool /Applications/Xcode-27.3.0.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/strip -resolve-src-symlinks -rename /Users/USER/Library/Ca [cut]
+
+Copy /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/Build/Products/Debug/Tests.swiftmodule/arm64-apple-macos.abi.json /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/Build/Intermediates.noindex/RemoteMacroApp.build/Debug/Tests.build/Objects-normal/arm64/Tests.abi.json (in targ [cut]
+    cd /Users/USER/repo
+    builtin-copy -exclude .DS_Store -exclude CVS -exclude .svn -exclude .git -exclude .hg -strip-unsigned-binaries -strip-deterministic -strip-tool /Applications/Xcode-27.3.0.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/strip -resolve-src-symlinks -rename /Users/USER/Library/Ca [cut]
+
+SwiftDriverJobDiscovery normal arm64 Compiling FixtureTests.swift (in target 'Tests' from project 'RemoteMacroApp')
+
+SwiftDriver\ Compilation Tests normal arm64 com.apple.xcode.tools.swift.compiler (in target 'Tests' from project 'RemoteMacroApp')
+    cd /Users/USER/repo
+    builtin-Swift-Compilation -- /Applications/Xcode-27.3.0.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/swiftc -module-name Tests -Onone @/Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/Build/Intermediates.noindex/RemoteMacroApp.build/Debug/Tests.build/Objects-norma [cut]
+
+Ld /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/Build/Products/Debug/Tests.xctest/Contents/MacOS/Tests normal (in target 'Tests' from project 'RemoteMacroApp')
+    cd /Users/USER/repo
+    /Applications/Xcode-27.3.0.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/clang -Xlinker -reproducible -target arm64-apple-macos14.0 -bundle -isysroot /Applications/Xcode-27.3.0.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX27.3.sdk -Os -Xlinker -no_wa [cut]
+
+CopySwiftLibs /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/Build/Products/Debug/Tests.xctest (in target 'Tests' from project 'RemoteMacroApp')
+    cd /Users/USER/repo
+    builtin-swiftStdLibTool --copy --verbose --sign - --scan-executable /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/Build/Products/Debug/Tests.xctest/Contents/MacOS/Tests --scan-folder /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/Build/Products/Debug/Tests.xctest/Content [cut]
+
+ExtractAppIntentsMetadata (in target 'Tests' from project 'RemoteMacroApp')
+    cd /Users/USER/repo
+    /Applications/Xcode-27.3.0.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/appintentsmetadataprocessor --toolchain-dir /var/run/com.apple.security.cryptexd/mnt/com.apple.MobileAsset.MetalToolchain-v27.3.47.0.KclaXL/Metal.xctoolchain --module-name Tests --sdk-root /Applications [cut]
+2026-12-15 10:39:49.089 appintentsmetadataprocessor[60849:229291729] Starting App Intents metadata extraction
+2026-12-15 10:39:49.090 appintentsmetadataprocessor[60849:229291729] warning: Metadata extraction skipped, no AppIntents.framework dependency found
+
+CodeSign /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/Build/Products/Debug/Tests.xctest (in target 'Tests' from project 'RemoteMacroApp')
+    cd /Users/USER/repo
+    
+    Signing Identity:     "Sign to Run Locally"
+    
+    /usr/bin/codesign --force --sign - --timestamp\=none --generate-entitlement-der --strip-disallowed-xattrs /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/Build/Products/Debug/Tests.xctest
+
+RegisterExecutionPolicyException /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/Build/Products/Debug/Tests.xctest (in target 'Tests' from project 'RemoteMacroApp')
+    cd /Users/USER/repo
+    builtin-RegisterExecutionPolicyException /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/Build/Products/Debug/Tests.xctest
+
+Touch /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/Build/Products/Debug/Tests.xctest (in target 'Tests' from project 'RemoteMacroApp')
+    cd /Users/USER/repo
+    /usr/bin/touch -c /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/Build/Products/Debug/Tests.xctest
+
+CompilationCacheMetrics
+note: 0 hits / 4 cacheable tasks (0%)
+
+PruneExplicitPrecompiledModules /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/SDKExplicitPrecompiledModules
+
+PruneExplicitPrecompiledModules /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/Build/Intermediates.noindex/ExplicitPrecompiledModules
+
+PruneExplicitPrecompiledModules /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/Build/Intermediates.noindex/SwiftExplicitPrecompiledModules
+
+2026-12-15 10:39:49.199 xcodebuild[60459:229290676]  DVTAssertions: Warning in IDEFrameworks/IDEFoundation/Execution/LaunchSystem/IDELaunchSession.m:398
+Details:  setRunnablePIDWithDiagnostics:logSection:andCompletionHandler: called without a completion handler - blocking until diagnostics setup completes. Callers should migrate to using a completion handler for better performance.
+Object:   <IDELaunchSession: 0x78aa215e00>
+Method:   -setRunnablePIDWithDiagnostics:logSection:andCompletionHandler:
+Thread:   <NSThread: 0x78ae5ea780>{number = 23, name = (null)}
+Please file a bug at https://feedbackassistant.apple.com with this warning message and any useful information you can provide.
+Test Suite 'All tests' started at 2026-12-15 09:39:50.073.
+Test Suite 'All tests' passed at 2026-12-15 09:39:50.073.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+◇ Test run started.
+↳ Testing Library Version: 2503
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Test readsFixtureNextToSourceFile() started.
+✘ Test readsFixtureNextToSourceFile() recorded an issue at FixtureTests.swift:6:2: Caught error: Error Domain=NSCocoaErrorDomain Code=260 "The file “greeting.txt” couldn’t be opened because there is no such file." UserInfo={NSFilePath=/^wt/Tests/Fixtures/greeting.txt, NSURL=file:///%5Ewt/Tests/Fixtu [cut]
+✘ Test readsFixtureNextToSourceFile() failed after 0.002 seconds with 1 issue.
+↳ /// Finds a test file next to this source file, as snapshot tests do.
+↳ /// `#filePath` is a real path only when super-build runs with `prefix_mapping = false`.
+✘ Test run with 1 test in 0 suites failed after 0.005 seconds with 1 issue.
+2026-12-15 10:39:59.190 xcodebuild[60459:229290579] [MT] IDETestOperationsObserverDebug: 10.033 elapsed -- Testing started completed.
+2026-12-15 10:39:59.190 xcodebuild[60459:229290579] [MT] IDETestOperationsObserverDebug: 0.000 sec, +0.000 sec -- start
+2026-12-15 10:39:59.190 xcodebuild[60459:229290579] [MT] IDETestOperationsObserverDebug: 10.033 sec, +10.033 sec -- end
+
+Test session results, code coverage, and logs:
+	/Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/Logs/Test/Test-RemoteMacroApp-2026.12.15_10-39-46--0600.xcresult
+
+Failing tests:
+	readsFixtureNextToSourceFile()
+
+** TEST FAILED **
+
+Testing started

@@ -1,0 +1,9 @@
+Build settings from command line:
+    SWIFT_ENABLE_COMPILE_CACHE = YES
+/^wt/App/Foo.swift:84:12: error: cannot find 'bar' in scope
+/^wt/App/Foo.swift:84:12: error: cannot find 'bar' in scope
+/^dd/SourcePackages/checkouts/SomePkg/Sources/A.swift:12:5: warning: 'oldAPI()' is deprecated
+/^wt/App/Bar.m:42:9: error: use of undeclared identifier 'baz'
+remark: compile cache hit for Foo.swift
+remark: compile cache miss for Bar.m
+** BUILD FAILED **

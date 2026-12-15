@@ -1,0 +1,34 @@
+{
+  "schema_version": 1,
+  "ok": false,
+  "exit_code": 65,
+  "operation": "parse_fixture",
+  "cache": {
+    "remarks_enabled": false,
+    "hits": 0,
+    "misses": 2,
+    "hit_rate_pct": 0
+  },
+  "summary": {
+    "error_count": 1,
+    "warning_count": 0,
+    "tests_total": 0,
+    "tests_passed": 0,
+    "tests_failed": 0,
+    "tests_skipped": 0,
+    "errors_omitted": 0,
+    "warnings_omitted": 0,
+    "failing_tests_omitted": 0
+  },
+  "errors": [
+    {
+      "file": "App/RemoteMacroApp.swift",
+      "raw_file": "/Users/USER/repo/App/RemoteMacroApp.swift",
+      "line": 24,
+      "column": 26,
+      "message": "value of type 'Text' has no member 'paddin'",
+      "kind": "swift_error",
+      "count": 1
+    }
+  ]
+}

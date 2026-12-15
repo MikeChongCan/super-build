@@ -1,0 +1,148 @@
+#!/bin/bash
+# End-to-end test with the real xcodebuild. It uses its own cache folder, its own user config and
+# temporary git worktrees, and removes all of them at the end.
+#
+# Needs Xcode 27 and, for the first download of the packages, a network connection.
+# KEEP=1 keeps the temporary folder.
+set -euo pipefail
+
+src=$(cd "$(dirname "$0")/.." && pwd -P)
+# Xcode writes /private/var in some files and /var in others. Start from the real path.
+# Two steps: when mktemp fails, the script stops here, and cleanup never gets another folder.
+work=$(mktemp -d "${TMPDIR:-/tmp}/super-build-e2e.XXXXXX")
+work=$(cd "${work:?}" && pwd -P)
+cleanup() {
+  local code=$?
+  if [ "${KEEP:-}" = 1 ]; then
+    echo "kept: $work"
+  else
+    rm -rf "${work:?}"
+  fi
+  if [ "$code" -eq 0 ]; then echo "e2e: PASS"; else echo "e2e: FAIL (exit $code)"; fi
+}
+trap cleanup EXIT
+
+# Settings of the caller must not change the test.
+while IFS='=' read -r name _; do
+  case $name in SUPER_BUILD_*) unset "$name" ;; esac
+done < <(env)
+export SUPER_BUILD_CACHE_ROOT=$work/cache XDG_CONFIG_HOME=$work/config
+# The examples are part of this repository, so their macros are trusted here.
+export SUPER_BUILD_SKIP_MACRO_VALIDATION=true
+# The cleanup before a build looks at the free disk space of this machine. Only step 5 tests cleanup.
+export SUPER_BUILD_AUTOCLEAN=false
+
+sb=$work/super-build
+(cd "$src" && go build -o "$sb" ./cmd/super-build)
+
+fail() { echo "FAIL: $*" >&2; exit 1; }
+pass() { echo "  ok: $*"; }
+field() { plutil -extract "$2" raw -o - "$1"; }
+
+# run OUT WORKTREE [arguments]: runs a super-build command and keeps its JSON in OUT.
+run() {
+  local out=$1 tree=$2
+  shift 2
+  if ! (cd "$tree" && "$sb" "$@" >"$out" 2>"$out.log"); then
+    cat "$out" "$out.log" >&2
+    return 1
+  fi
+}
+
+# report LABEL OUT prints the measured values of one build.
+report() {
+  echo "  $1: $(($(field "$2" timing.duration_ms) / 100 * 100)) ms, hits $(field "$2" cache.hits), misses $(field "$2" cache.misses)," \
+    "hit rate $(printf %.0f "$(field "$2" cache.hit_rate_pct)") %, host tools $(field "$2" host_tools.state)"
+}
+
+# repo EXAMPLE: a git repository with the example and two worktrees, both in a folder named "app".
+repo() {
+  local dir=$work/$1
+  mkdir -p "$dir/main" "$dir/a" "$dir/b"
+  cp -R "$src/examples/$1/." "$dir/main"
+  git -C "$dir/main" init -q
+  git -C "$dir/main" add -A
+  git -C "$dir/main" -c user.name=e2e -c user.email=e2e@example.com -c commit.gpgsign=false commit -qm example
+  git -C "$dir/main" worktree add -q --detach "$dir/a/app"
+  git -C "$dir/main" worktree add -q --detach "$dir/b/app"
+}
+
+app_value() { "$(field "$1" paths.products_dir)/$2.app/Contents/MacOS/$2" --print; }
+
+echo "$(sysctl -n machdep.cpu.brand_string), $(sysctl -n hw.ncpu) cores, $(xcodebuild -version | paste -sd' ' -)"
+
+echo "1. A second worktree takes its build from the cache"
+repo RemoteMacroApp
+remote=$work/RemoteMacroApp
+run "$work/ra.json" "$remote/a/app" xcode build
+report "worktree A, empty cache" "$work/ra.json"
+run "$work/rb.json" "$remote/b/app" xcode build
+report "worktree B, cold       " "$work/rb.json"
+[ "$(field "$work/ra.json" cache.hits)" = 0 ] || fail "the cache was not empty at the start"
+[ "$(field "$work/rb.json" cache.hit_rate_pct | cut -d. -f1)" -ge 95 ] || fail "the hit rate in worktree B is below 95 %"
+for x in ra rb; do
+  [ "$(field "$work/$x.json" host_tools.state)" = shared ] || fail "host tools are not shared: $(field "$work/$x.json" host_tools.reason)"
+  [ "$(app_value "$work/$x.json" RemoteMacroApp)" = "RemoteMacroApp value=42" ] || fail "the app printed a wrong value"
+done
+[ "$(field "$work/ra.json" host_tools.dir)" = "$(field "$work/rb.json" host_tools.dir)" ] || fail "the worktrees use different host tools"
+pass "hit rate 95 % or more, shared host tools, both apps work"
+for tree in a b; do
+  [ -z "$(git -C "$remote/$tree/app" status --porcelain)" ] || fail "a build changed files in worktree $tree"
+done
+pass "no build changed a file in the worktrees"
+
+echo "2. Different local macros do not mix"
+repo LocalMacroApp
+local=$work/LocalMacroApp
+pids=()
+for tree in a b; do
+  sed -i '' "s/\"original\"/\"from-$tree\"/" "$local/$tree/app/LocalMacros/Sources/LocalMacrosPlugin/LocalMacrosPlugin.swift"
+  run "$work/l$tree.json" "$local/$tree/app" xcode build &
+  pids+=($!)
+done
+for pid in "${pids[@]}"; do wait "$pid" || fail "a parallel build failed"; done
+for tree in a b; do
+  report "worktree $tree, parallel" "$work/l$tree.json"
+  [ "$(field "$work/l$tree.json" host_tools.state)" = isolated ] || fail "host tools with a local macro are not isolated"
+  value=$(app_value "$work/l$tree.json" LocalMacroApp)
+  [ "$value" = "LocalMacroApp value=from-$tree" ] || fail "worktree $tree printed: $value"
+  changed=$(git -C "$local/$tree/app" status --porcelain)
+  [ "$changed" = " M LocalMacros/Sources/LocalMacrosPlugin/LocalMacrosPlugin.swift" ] || fail "a build changed files: $changed"
+done
+pass "each app has the macro of its own worktree, host tools isolated"
+
+echo "3. Worktrees with the same folder name have their own DerivedData"
+dd_a=$(field "$work/ra.json" paths.derived_data)
+dd_b=$(field "$work/rb.json" paths.derived_data)
+[ "$dd_a" != "$dd_b" ] || fail "both worktrees use $dd_a"
+pass "$(basename "$dd_a") and $(basename "$dd_b")"
+
+echo "4. #filePath"
+if (cd "$remote/a/app" && "$sb" xcode test >"$work/mapped.json" 2>"$work/mapped.log"); then
+  fail "the #filePath test passed with prefix mapping; update the documentation"
+fi
+[ "$(field "$work/mapped.json" error_code)" = test_failed ] || { cat "$work/mapped.json" >&2; fail "expected test_failed"; }
+grep -q '/^wt/Tests/Fixtures' "$(field "$work/mapped.json" paths.raw_log_path)" || fail "the test failed for another reason"
+pass "with prefix mapping the test sees /^wt and fails"
+cat >"$remote/a/app/.super-build.toml" <<'T'
+version = 1
+
+[schemes.RemoteMacroApp]
+prefix_mapping = false
+T
+run "$work/unmapped.json" "$remote/a/app" xcode test || fail "the #filePath test failed with prefix_mapping = false"
+[ "$(field "$work/unmapped.json" summary.tests_passed)" -ge 1 ] || fail "no test ran"
+pass "with prefix_mapping = false the test passes"
+
+echo "5. cache clean deletes only folders that super-build created"
+mkdir -p "$work/cache/dd/not-ours"
+echo keep >"$work/cache/dd/not-ours/file"
+for dir in "$work/cache/dd/not-ours" "$dd_a" "$dd_b"; do
+  touch -t 202001010000 "$dir"
+  [ ! -e "$dir/.super-build-owner" ] || touch -t 202001010000 "$dir/.super-build-owner"
+done
+run "$work/clean.json" "$remote/a/app" cache clean --max-idle-days 1
+[ -f "$work/cache/dd/not-ours/file" ] || fail "cache clean deleted a folder without a marker"
+[ ! -e "$dd_a" ] && [ ! -e "$dd_b" ] || fail "cache clean kept old DerivedData"
+[ -d "$work/cache/cas/compilation-cache" ] || fail "cache clean deleted the compilation cache"
+pass "the folder without a marker is still there, the old DerivedData is gone"

@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "ok": false,
+  "exit_code": 124,
+  "operation": "parse_fixture",
+  "cache": {
+    "remarks_enabled": false,
+    "hits": 0,
+    "misses": 0,
+    "hit_rate_pct": null
+  },
+  "summary": {
+    "error_count": 0,
+    "warning_count": 0,
+    "tests_total": 0,
+    "tests_passed": 0,
+    "tests_failed": 0,
+    "tests_skipped": 0,
+    "errors_omitted": 0,
+    "warnings_omitted": 0,
+    "failing_tests_omitted": 0
+  },
+  "tail": [
+    "Building for debugging...",
+    "[1/12] Compiling MediaKit Timeline.swift",
+    "[2/12] Compiling MediaKit Renderer.swift",
+    "◇ Test run started.",
+    "[hung before summary]"
+  ]
+}

@@ -1,0 +1,48 @@
+{
+  "schema_version": 1,
+  "ok": false,
+  "exit_code": 65,
+  "operation": "parse_fixture",
+  "cache": {
+    "remarks_enabled": false,
+    "hits": 0,
+    "misses": 0,
+    "hit_rate_pct": null
+  },
+  "summary": {
+    "error_count": 4,
+    "warning_count": 0,
+    "tests_total": 0,
+    "tests_passed": 0,
+    "tests_failed": 0,
+    "tests_skipped": 0,
+    "errors_omitted": 0,
+    "warnings_omitted": 0,
+    "failing_tests_omitted": 0
+  },
+  "errors": [
+    {
+      "message": "Undefined symbols for architecture arm64: \"_app_missing_symbol\", referenced from:; _main in Main.o",
+      "kind": "linker_error",
+      "count": 1
+    },
+    {
+      "message": "symbol(s) not found for architecture arm64",
+      "kind": "linker_error",
+      "count": 1
+    },
+    {
+      "message": "linker command failed with exit code 1 (use -v to see invocation)",
+      "kind": "linker_error",
+      "count": 1
+    },
+    {
+      "message": "Command CodeSign failed with a nonzero exit code",
+      "kind": "codesign_error",
+      "count": 1
+    }
+  ],
+  "hints": [
+    "Partial *.xctest or bundle CodeSign failure detected: delete the built .app under DerivedData/Build/Products and rebuild."
+  ]
+}

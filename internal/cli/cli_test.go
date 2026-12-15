@@ -1,0 +1,323 @@
+package cli
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/MikeChongCan/super-build/internal/config"
+	"github.com/MikeChongCan/super-build/internal/model"
+	"github.com/MikeChongCan/super-build/internal/skill"
+)
+
+func write(t *testing.T, path, text string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(text), 0o755); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// newRepo makes a repository with one project, goes there, and isolates the settings.
+func newRepo(t *testing.T, schemes ...string) string {
+	t.Helper()
+	home, repo := t.TempDir(), t.TempDir()
+	for _, e := range config.EnvInfos {
+		t.Setenv(e.Name, "")
+	}
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", "")
+	dev := filepath.Join(home, "Xcode.app", "Contents", "Developer")
+	write(t, filepath.Join(dev, "usr", "bin", "xcodebuild"), `#!/bin/sh
+echo '[{"target":"App","buildSettings":{"PRODUCT_TYPE":"com.apple.product-type.application","SUPPORTED_PLATFORMS":"macosx"}}]'
+`)
+	t.Setenv("DEVELOPER_DIR", dev)
+	write(t, filepath.Join(repo, ".git"), "x")
+	write(t, filepath.Join(repo, "App.xcodeproj", "project.pbxproj"), "{}")
+	for _, s := range schemes {
+		write(t, filepath.Join(repo, "App.xcodeproj", "xcshareddata", "xcschemes", s+".xcscheme"), "")
+	}
+	t.Chdir(repo)
+	return repo
+}
+
+func execute(tty bool, args ...string) (code int, stdout, stderr string) {
+	var out, errOut bytes.Buffer
+	code = Execute(context.Background(), args, &out, &errOut, Options{StdoutIsTTY: tty})
+	return code, out.String(), errOut.String()
+}
+
+func result(t *testing.T, args ...string) *model.Result {
+	t.Helper()
+	code, out, _ := execute(false, args...)
+	var r model.Result
+	dec := json.NewDecoder(strings.NewReader(out))
+	if err := dec.Decode(&r); err != nil {
+		t.Fatalf("%v: %v in %q", args, err, out)
+	}
+	if dec.More() {
+		t.Errorf("%v: more than one JSON document", args)
+	}
+	if code != r.ExitCode || r.SchemaVersion != 1 || r.OK != (code == 0) {
+		t.Errorf("%v: exit %d, result %+v", args, code, r)
+	}
+	if !r.OK && (r.ErrorCode == "" || r.Message == "" || len(r.NextSteps) == 0) {
+		t.Errorf("%v: the failure is not complete: %+v", args, r)
+	}
+	return &r
+}
+
+// Nobody can answer a question in a pipe, so an unclear command ends with exact commands.
+func TestAmbiguousWithoutATerminal(t *testing.T) {
+	newRepo(t, "App", "My Demo")
+	r := result(t, "xcode", "build", "--platform", "macos", "--", "-quiet")
+	want := []string{
+		"super-build xcode build --platform macos --scheme App --project App.xcodeproj -- -quiet",
+		"super-build xcode build --platform macos --scheme 'My Demo' --project App.xcodeproj -- -quiet",
+	}
+	if r.ErrorCode != model.CodeAmbiguous || r.ExitCode != model.ExitUsage || len(r.Candidates) != 2 || !slices.Equal(r.NextSteps, want) {
+		t.Errorf("%+v", r)
+	}
+	if r := result(t, "init"); r.ErrorCode != model.CodeAmbiguous || r.NextSteps[0] != "super-build init --scheme App --project App.xcodeproj" {
+		t.Errorf("init: %+v", r)
+	}
+	// On a terminal it is the same answer as text, and still no question.
+	code, out, errOut := execute(true, "xcode", "build")
+	if code != model.ExitUsage || out != "" || !strings.Contains(errOut, "next: super-build xcode build --scheme App") {
+		t.Errorf("exit %d, %q, %q", code, out, errOut)
+	}
+}
+
+func TestInit(t *testing.T) {
+	repo := newRepo(t, "App", "Demo")
+	r := result(t, "init", "--scheme", "Demo")
+	if !r.OK || r.Init == nil || r.Init.Project != "App.xcodeproj" || r.Init.Platform != config.PlatformMacOS {
+		t.Fatalf("%+v %+v", r, r.Init)
+	}
+	p, err := config.LoadProject(repo)
+	if err != nil || p.DefaultScheme != "Demo" || p.Schemes["Demo"].Platform != config.PlatformMacOS {
+		t.Errorf("%+v, %v", p, err)
+	}
+	r = result(t, "init", "--scheme", "App")
+	if r.ErrorCode != model.CodeConfigExists || !slices.Contains(r.NextSteps, "super-build init --scheme App --force") {
+		t.Errorf("second init: %+v", r)
+	}
+	if r := result(t, "init", "--scheme", "App", "--force"); !r.OK {
+		t.Errorf("force: %+v", r)
+	}
+	if p, _ := config.LoadProject(repo); p.DefaultScheme != "App" {
+		t.Errorf("force did not replace the file: %+v", p)
+	}
+}
+
+func TestInvalidCommands(t *testing.T) {
+	newRepo(t, "App")
+	for _, args := range [][]string{
+		{"bogus"}, {"xcode", "build", "--bogus"}, {"xcode", "build", "Release"}, {"version", "--format", "xml", "--json"},
+		{"xcode", "build", "--timeout", "soon"}, {"cache", "clean", "--min-free-gb", "-1"}, {"app", "stop"},
+		{"xcode", "run", "--env", "NAME"}, {"xcode", "build", "--platform", "tvos"}, {"spm", "test", "--target", "X"},
+	} {
+		if r := result(t, args...); r.ErrorCode != model.CodeUsage || r.ExitCode != model.ExitUsage {
+			t.Errorf("%v: %+v", args, r)
+		}
+	}
+	write(t, config.ProjectFile, "version = 1\n[trust]\nskip_macro_validation = true")
+	if r := result(t, "xcode", "build"); r.ErrorCode != model.CodeConfig {
+		t.Errorf("%+v", r)
+	}
+}
+
+func TestOutputFormat(t *testing.T) {
+	newRepo(t, "App")
+	for _, tc := range []struct {
+		tty  bool
+		args []string
+		json bool
+	}{
+		{false, nil, true}, {true, nil, false}, {true, []string{"--json"}, true},
+		{true, []string{"--format", "json"}, true}, {false, []string{"--format", "text"}, false},
+	} {
+		_, out, _ := execute(tc.tty, append([]string{"version"}, tc.args...)...)
+		if json.Valid([]byte(out)) != tc.json {
+			t.Errorf("tty %v, %v: %q", tc.tty, tc.args, out)
+		}
+	}
+}
+
+func TestRetry(t *testing.T) {
+	a := &app{args: []string{"xcode", "test", "--scheme", "Old", "--workspace=A.xcworkspace", "--json", "--", "--scheme", "it's"}}
+	want := `super-build xcode test --json --scheme New --project B.xcodeproj -- --scheme 'it'\''s'`
+	if got := a.retry([]string{"--scheme", "New", "--project", "B.xcodeproj"}); got != want {
+		t.Errorf("got  %s\nwant %s", got, want)
+	}
+}
+
+func TestSkillCommand(t *testing.T) {
+	newRepo(t, "App")
+	if _, out, _ := execute(false, "skill"); out != string(skill.Text) {
+		t.Error("skill in a pipe must print the Markdown")
+	}
+	if r := result(t, "skill", "--json"); r.Skill == nil || r.Skill.Text == "" {
+		t.Errorf("%+v", r)
+	}
+	if r := result(t, "skill", "install"); !r.OK || !strings.HasSuffix(r.Skill.Path, "/.claude/skills/super-build/SKILL.md") {
+		t.Errorf("%+v", r)
+	}
+	write(t, ".claude/skills/super-build/SKILL.md", "mine")
+	if r := result(t, "skill", "install"); r.ErrorCode != model.CodeSkillExists || !slices.Contains(r.NextSteps, "super-build skill install --force") {
+		t.Errorf("%+v", r)
+	}
+}
+
+func TestMCPErrorsGoToStderr(t *testing.T) {
+	var out, errOut bytes.Buffer
+	code := Execute(context.Background(), []string{"mcp"}, &out, &errOut, Options{RunMCP: func(context.Context) error { return errors.New("broken") }})
+	if code != model.ExitFailure || out.Len() != 0 || !strings.Contains(errOut.String(), "broken") {
+		t.Errorf("exit %d, %q, %q", code, out.String(), errOut.String())
+	}
+}
+
+// Every command in the documentation for agents and people must exist.
+func TestDocumentedCommands(t *testing.T) {
+	root := (&app{}).root()
+	code := regexp.MustCompile("(?s)```sh\n.*?```|`[^`\n]+`")
+	line := regexp.MustCompile("(?m)^`?super-build ([a-z][^`#\n|]*)")
+	for _, path := range []string{"../skill/SKILL.md", "../../README.md", "../../README.zh-CN.md", "../../AGENTS.md"} {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		blocks := strings.Join(code.FindAllString(string(data), -1), "\n")
+		for _, m := range line.FindAllStringSubmatch(blocks, -1) {
+			words := strings.Fields(m[1])
+			if i := slices.Index(words, "--"); i >= 0 {
+				words = words[:i]
+			}
+			cmd, rest, err := root.Find(words)
+			if err != nil || cmd == root {
+				t.Errorf("%s: unknown command: super-build %s", path, m[1])
+				continue
+			}
+			for _, w := range rest {
+				name, _, _ := strings.Cut(strings.TrimLeft(w, "-"), "=")
+				if strings.HasPrefix(w, "--") && cmd.Flags().Lookup(name) == nil && root.PersistentFlags().Lookup(name) == nil {
+					t.Errorf("%s: unknown flag %s in: super-build %s", path, w, m[1])
+				}
+			}
+		}
+	}
+}
+
+// schema prints what the code really has.
+func TestSchema(t *testing.T) {
+	_, out, _ := execute(false, "schema")
+	var d struct {
+		Commands []struct {
+			Usage string `json:"usage"`
+		} `json:"commands"`
+		ErrorCodes []struct {
+			Code        string   `json:"code"`
+			Description string   `json:"description"`
+			NextSteps   []string `json:"default_next_steps"`
+		} `json:"error_codes"`
+		ExitCodes []model.ExitInfo `json:"exit_codes"`
+		Result    struct {
+			Properties map[string]any `json:"properties"`
+		} `json:"result_schema"`
+		Project struct {
+			Properties map[string]any `json:"properties"`
+		} `json:"project_config_schema"`
+		User struct {
+			Properties map[string]any `json:"properties"`
+		} `json:"user_config_schema"`
+	}
+	if err := json.Unmarshal([]byte(out), &d); err != nil {
+		t.Fatal(err)
+	}
+	var usages []string
+	for _, c := range d.Commands {
+		usages = append(usages, c.Usage)
+	}
+	for _, want := range []string{"super-build init", "super-build xcode test", "super-build cache clean", "super-build skill install", "super-build schema", "super-build mcp"} {
+		if !slices.ContainsFunc(usages, func(u string) bool { return strings.HasPrefix(u, want) }) {
+			t.Errorf("%s is missing in %v", want, usages)
+		}
+	}
+	for key, properties := range map[string]map[string]any{"next_steps": d.Result.Properties, "default_scheme": d.Project.Properties, "trust": d.User.Properties} {
+		if properties[key] == nil {
+			t.Errorf("%s is missing in its schema", key)
+		}
+	}
+	if len(d.ExitCodes) != 5 {
+		t.Errorf("exit codes: %+v", d.ExitCodes)
+	}
+
+	inSchema := map[string]bool{}
+	for _, e := range d.ErrorCodes {
+		inSchema[e.Code] = true
+		if e.Description == "" {
+			t.Errorf("%s has no description", e.Code)
+		}
+	}
+	for name, value := range errorCodesInSource(t) {
+		if !inSchema[value] {
+			t.Errorf("the code uses %s (%q), but the schema does not have it: add it to model.ErrorInfos", name, value)
+		}
+	}
+}
+
+// errorCodesInSource returns every error code that non-test code uses, by its Go name.
+func errorCodesInSource(t *testing.T) map[string]string {
+	t.Helper()
+	values := map[string]string{}
+	source, err := os.ReadFile("../model/errors.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range regexp.MustCompile(`(Code\w+)\s+ErrorCode = "(\w+)"`).FindAllStringSubmatch(string(source), -1) {
+		values[m[1]] = m[2]
+	}
+	if len(values) < 20 {
+		t.Fatalf("found only %d error codes", len(values))
+	}
+	used := map[string]string{}
+	err = filepath.WalkDir("../..", func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			return err
+		}
+		text, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		for _, m := range regexp.MustCompile(`model\.(Code[A-Z]\w+)`).FindAllStringSubmatch(string(text), -1) {
+			value, ok := values[m[1]]
+			if !ok {
+				t.Errorf("%s: %s is not an ErrorCode in model/errors.go", path, m[1])
+			}
+			used[m[1]] = value
+		}
+		if m := regexp.MustCompile(`(ErrorCode:|ErrorCode =|Errorf\()\s*"`).FindString(string(text)); m != "" && strings.HasPrefix(m, "ErrorCode") && !strings.HasSuffix(path, "model/errors.go") {
+			t.Errorf("%s: use a constant of model/errors.go and not a text as error code", path)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name := range values {
+		if used[name] == "" && name != "CodeInternal" {
+			t.Errorf("%s is never used", name)
+		}
+	}
+	return used
+}

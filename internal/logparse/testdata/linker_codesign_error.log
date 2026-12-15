@@ -1,0 +1,9 @@
+Ld /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/Build/Products/Debug/App.app/Contents/MacOS/App normal arm64
+Undefined symbols for architecture arm64:
+  "_app_missing_symbol", referenced from:
+      _main in Main.o
+ld: symbol(s) not found for architecture arm64
+clang: error: linker command failed with exit code 1 (use -v to see invocation)
+CodeSign /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/Build/Products/Debug/App.app
+Command CodeSign failed with a nonzero exit code
+** BUILD FAILED **

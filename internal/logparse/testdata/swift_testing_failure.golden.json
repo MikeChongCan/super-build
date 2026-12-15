@@ -1,0 +1,44 @@
+{
+  "schema_version": 1,
+  "ok": false,
+  "exit_code": 1,
+  "operation": "parse_fixture",
+  "cache": {
+    "remarks_enabled": false,
+    "hits": 0,
+    "misses": 0,
+    "hit_rate_pct": null
+  },
+  "summary": {
+    "error_count": 0,
+    "warning_count": 0,
+    "tests_total": 3,
+    "tests_passed": 1,
+    "tests_failed": 1,
+    "tests_skipped": 1,
+    "errors_omitted": 0,
+    "warnings_omitted": 0,
+    "failing_tests_omitted": 0
+  },
+  "failing_tests": [
+    {
+      "name": "rejects empty path",
+      "framework": "swift_testing",
+      "file": "Packages/MediaKit/Tests/PathTests.swift",
+      "raw_file": "/^wt/Packages/MediaKit/Tests/PathTests.swift",
+      "line": 42,
+      "duration_ms": 34,
+      "message": "Expectation failed: (result == false)"
+    }
+  ],
+  "slowest_tests": [
+    {
+      "name": "rejects empty path",
+      "duration_ms": 34
+    },
+    {
+      "name": "decodes manifest",
+      "duration_ms": 12
+    }
+  ]
+}

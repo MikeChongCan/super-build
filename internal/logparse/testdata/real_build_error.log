@@ -1,0 +1,394 @@
+Command line invocation:
+    /Applications/Xcode-27.3.0.app/Contents/Developer/usr/bin/xcodebuild -project RemoteMacroApp.xcodeproj -scheme RemoteMacroApp -derivedDataPath /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd -configuration Debug -destination platform=macOS,arch=arm64 -skipMacroValidation -onlyUsePacka [cut]
+
+Build settings from command line:
+    ALTERNATE_LINKER_PATH = $(SUPER_BUILD_HOST_LD_$(PRODUCT_TYPE:identifier))
+    CLANG_ENABLE_COMPILE_CACHE = YES
+    CLANG_ENABLE_PREFIX_MAPPING = YES
+    CLANG_ENABLE_PROJECT_PREFIX_MAPPING = NO
+    CLANG_OTHER_PREFIX_MAPPINGS = $(inherited) /Users/USER/repo=/^wt /Users/USER/repo=/^wt /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd=/^dd /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd=/^dd
+    COMPILATION_CACHE_CAS_PATH = /Users/USER/Library/Caches/super-build/cas/compilation-cache
+    COMPILATION_CACHE_ENABLE_CACHING = YES
+    COMPILATION_CACHE_KEEP_CAS_DIRECTORY = YES
+    COMPILATION_CACHE_LIMIT_SIZE = 64424509440
+    COMPILER_INDEX_STORE_ENABLE = NO
+    CONFIGURATION_BUILD_DIR = $(SUPER_BUILD_HOST_DIR_$(PRODUCT_TYPE:identifier):default=$(BUILD_DIR)/$(CONFIGURATION)$(EFFECTIVE_PLATFORM_NAME))
+    FRAMEWORK_SEARCH_PATHS = $(inherited) $(SUPER_BUILD_HOST_SEARCH_$(PRODUCT_TYPE:identifier))
+    INDEX_ENABLE_DATA_STORE = NO
+    LIBRARY_SEARCH_PATHS = $(inherited) $(SUPER_BUILD_HOST_SEARCH_$(PRODUCT_TYPE:identifier))
+    SUPER_BUILD_HOST_DIR_com_apple_product_type_tool_host_build = /Users/USER/Library/Caches/super-build/host-tools/0a09d18c20439c37
+    SUPER_BUILD_HOST_LD_com_apple_product_type_tool_host_build = /Users/USER/Library/Caches/super-build/host-tools/host-tool-ld-b7bea73a.sh
+    SUPER_BUILD_HOST_SEARCH_com_apple_product_type_tool_host_build = $(BUILD_DIR)/$(CONFIGURATION)$(EFFECTIVE_PLATFORM_NAME)
+    SWIFT_ENABLE_COMPILE_CACHE = YES
+    SWIFT_ENABLE_PREFIX_MAPPING = YES
+    SWIFT_ENABLE_PROJECT_PREFIX_MAPPING = NO
+    SWIFT_INCLUDE_PATHS = $(inherited) $(SUPER_BUILD_HOST_SEARCH_$(PRODUCT_TYPE:identifier))
+    SWIFT_OTHER_PREFIX_MAPPINGS = $(inherited) /Users/USER/repo=/^wt /Users/USER/repo=/^wt /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd=/^dd /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd=/^dd
+
+Resolve Package Graph
+
+
+Resolved source packages:
+  swift-syntax: https://github.com/swiftlang/swift-syntax @ 604.0.0
+  swift-case-paths: https://github.com/pointfreeco/swift-case-paths @ 1.9.3
+  swift-issue-reporting: https://github.com/pointfreeco/swift-issue-reporting @ 2.1.2
+
+ComputePackagePrebuildTargetDependencyGraph
+
+Prepare packages
+
+CreateBuildRequest
+
+SendProjectDescription
+
+CreateBuildOperation
+
+ComputeTargetDependencyGraph
+note: Building targets in dependency order
+note: Target dependency graph (33 targets)
+    Target 'RemoteMacroApp' in project 'RemoteMacroApp'
+        ➜ Explicit dependency on target 'CasePaths-product' in project 'swift-case-paths'
+    Target 'CasePaths-product' in project 'swift-case-paths'
+        ➜ Explicit dependency on target 'CasePaths' in project 'swift-case-paths'
+        ➜ Explicit dependency on target 'CasePathsCore' in project 'swift-case-paths'
+        ➜ Explicit dependency on target 'CasePathsMacros' in project 'swift-case-paths'
+        ➜ Explicit dependency on target 'IssueReporting-product' in project 'swift-issue-reporting'
+    Target 'CasePaths' in project 'swift-case-paths'
+        ➜ Explicit dependency on target 'CasePathsCore' in project 'swift-case-paths'
+        ➜ Explicit dependency on target 'CasePathsMacros' in project 'swift-case-paths'
+        ➜ Explicit dependency on target 'IssueReporting-product' in project 'swift-issue-reporting'
+    Target 'CasePathsMacros' in project 'swift-case-paths'
+        ➜ Explicit dependency on target 'CasePathsMacrosSupport' in project 'swift-case-paths'
+        ➜ Explicit dependency on target 'SwiftSyntaxMacros-product' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftCompilerPlugin-product' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftDiagnostics-product' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax-product' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntaxBuilder-product' in project 'swift-syntax'
+    Target 'CasePathsMacrosSupport' in project 'swift-case-paths'
+        ➜ Explicit dependency on target 'SwiftSyntaxMacros-product' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftCompilerPlugin-product' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftDiagnostics-product' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax-product' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntaxBuilder-product' in project 'swift-syntax'
+    Target 'SwiftSyntaxBuilder-product' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntaxBuilder' in project 'swift-syntax'
+        ➜ Explicit dependency on target '_SwiftSyntaxCShims' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax509' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax510' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax600' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax601' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax602' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax603' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax604' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftBasicFormat' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftParser' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftDiagnostics' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftParserDiagnostics' in project 'swift-syntax'
+    Target 'SwiftSyntax-product' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax' in project 'swift-syntax'
+        ➜ Explicit dependency on target '_SwiftSyntaxCShims' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax509' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax510' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax600' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax601' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax602' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax603' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax604' in project 'swift-syntax'
+    Target 'SwiftDiagnostics-product' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftDiagnostics' in project 'swift-syntax'
+        ➜ Explicit dependency on target '_SwiftSyntaxCShims' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax509' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax510' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax600' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax601' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax602' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax603' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax604' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax' in project 'swift-syntax'
+    Target 'SwiftCompilerPlugin-product' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftCompilerPlugin' in project 'swift-syntax'
+        ➜ Explicit dependency on target '_SwiftSyntaxCShims' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax509' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax510' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax600' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax601' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax602' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax603' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax604' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftDiagnostics' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftParser' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftOperators' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftBasicFormat' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftParserDiagnostics' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntaxBuilder' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftIfConfig' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntaxMacros' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntaxMacroExpansion' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftCompilerPluginMessageHandling' in project 'swift-syntax'
+    Target 'SwiftCompilerPlugin' in project 'swift-syntax'
+        ➜ Explicit dependency on target '_SwiftSyntaxCShims' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax509' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax510' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax600' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax601' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax602' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax603' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax604' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftDiagnostics' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftParser' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftOperators' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftBasicFormat' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftParserDiagnostics' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntaxBuilder' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftIfConfig' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntaxMacros' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntaxMacroExpansion' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftCompilerPluginMessageHandling' in project 'swift-syntax'
+    Target 'SwiftCompilerPluginMessageHandling' in project 'swift-syntax'
+        ➜ Explicit dependency on target '_SwiftSyntaxCShims' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax509' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax510' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax600' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax601' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax602' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax603' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax604' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftDiagnostics' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftParser' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftOperators' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftBasicFormat' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftParserDiagnostics' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntaxBuilder' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftIfConfig' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntaxMacros' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntaxMacroExpansion' in project 'swift-syntax'
+    Target 'SwiftSyntaxMacroExpansion' in project 'swift-syntax'
+        ➜ Explicit dependency on target '_SwiftSyntaxCShims' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax509' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax510' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax600' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax601' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax602' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax603' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax604' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftBasicFormat' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftParser' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftDiagnostics' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftParserDiagnostics' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntaxBuilder' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftOperators' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftIfConfig' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntaxMacros' in project 'swift-syntax'
+    Target 'SwiftSyntaxMacros-product' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntaxMacros' in project 'swift-syntax'
+        ➜ Explicit dependency on target '_SwiftSyntaxCShims' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax509' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax510' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax600' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax601' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax602' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax603' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax604' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftDiagnostics' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftBasicFormat' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftParser' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftParserDiagnostics' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntaxBuilder' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftOperators' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftIfConfig' in project 'swift-syntax'
+    Target 'SwiftSyntaxMacros' in project 'swift-syntax'
+        ➜ Explicit dependency on target '_SwiftSyntaxCShims' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax509' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax510' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax600' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax601' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax602' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax603' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax604' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftDiagnostics' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftBasicFormat' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftParser' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftParserDiagnostics' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntaxBuilder' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftOperators' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftIfConfig' in project 'swift-syntax'
+    Target 'SwiftIfConfig' in project 'swift-syntax'
+        ➜ Explicit dependency on target '_SwiftSyntaxCShims' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax509' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax510' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax600' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax601' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax602' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax603' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax604' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftBasicFormat' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftParser' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftDiagnostics' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftParserDiagnostics' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntaxBuilder' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftOperators' in project 'swift-syntax'
+    Target 'SwiftOperators' in project 'swift-syntax'
+        ➜ Explicit dependency on target '_SwiftSyntaxCShims' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax509' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax510' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax600' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax601' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax602' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax603' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax604' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftDiagnostics' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftParser' in project 'swift-syntax'
+    Target 'SwiftSyntaxBuilder' in project 'swift-syntax'
+        ➜ Explicit dependency on target '_SwiftSyntaxCShims' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax509' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax510' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax600' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax601' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax602' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax603' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax604' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftBasicFormat' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftParser' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftDiagnostics' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftParserDiagnostics' in project 'swift-syntax'
+    Target 'SwiftParserDiagnostics' in project 'swift-syntax'
+        ➜ Explicit dependency on target '_SwiftSyntaxCShims' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax509' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax510' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax600' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax601' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax602' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax603' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax604' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftBasicFormat' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftDiagnostics' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftParser' in project 'swift-syntax'
+    Target 'SwiftParser' in project 'swift-syntax'
+        ➜ Explicit dependency on target '_SwiftSyntaxCShims' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax509' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax510' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax600' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax601' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax602' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax603' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax604' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax' in project 'swift-syntax'
+    Target 'SwiftBasicFormat' in project 'swift-syntax'
+        ➜ Explicit dependency on target '_SwiftSyntaxCShims' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax509' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax510' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax600' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax601' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax602' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax603' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax604' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax' in project 'swift-syntax'
+    Target 'SwiftDiagnostics' in project 'swift-syntax'
+        ➜ Explicit dependency on target '_SwiftSyntaxCShims' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax509' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax510' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax600' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax601' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax602' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax603' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax604' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax' in project 'swift-syntax'
+    Target 'SwiftSyntax' in project 'swift-syntax'
+        ➜ Explicit dependency on target '_SwiftSyntaxCShims' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax509' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax510' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax600' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax601' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax602' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax603' in project 'swift-syntax'
+        ➜ Explicit dependency on target 'SwiftSyntax604' in project 'swift-syntax'
+    Target 'SwiftSyntax604' in project 'swift-syntax' (no dependencies)
+    Target 'SwiftSyntax603' in project 'swift-syntax' (no dependencies)
+    Target 'SwiftSyntax602' in project 'swift-syntax' (no dependencies)
+    Target 'SwiftSyntax601' in project 'swift-syntax' (no dependencies)
+    Target 'SwiftSyntax600' in project 'swift-syntax' (no dependencies)
+    Target 'SwiftSyntax510' in project 'swift-syntax' (no dependencies)
+    Target 'SwiftSyntax509' in project 'swift-syntax' (no dependencies)
+    Target '_SwiftSyntaxCShims' in project 'swift-syntax' (no dependencies)
+    Target 'CasePathsCore' in project 'swift-case-paths'
+        ➜ Explicit dependency on target 'IssueReporting-product' in project 'swift-issue-reporting'
+    Target 'IssueReporting-product' in project 'swift-issue-reporting'
+        ➜ Explicit dependency on target 'IssueReporting' in project 'swift-issue-reporting'
+    Target 'IssueReporting' in project 'swift-issue-reporting' (no dependencies)
+
+GatherProvisioningInputs
+
+CreateBuildDescription
+
+ExecuteExternalTool /Applications/Xcode-27.3.0.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/swiftc --version
+
+ExecuteExternalTool /Applications/Xcode-27.3.0.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/clang -v -E -dM -arch arm64 -isysroot /Applications/Xcode-27.3.0.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX27.3.sdk -x c -c /dev/null
+
+ExecuteExternalTool /Applications/Xcode-27.3.0.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/clang -v -E -dM -isysroot /Applications/Xcode-27.3.0.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX27.3.sdk -x c -c /dev/null
+
+ExecuteExternalTool /Applications/Xcode-27.3.0.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/ld -version_details
+
+ReadFileContents /Applications/Xcode-27.3.0.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/share/docc/features.json
+
+Build description signature: 35be40e6b6e5c203adbb91ef5ee44f9b
+Build description path: /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/Build/Intermediates.noindex/XCBuildData/35be40e6b6e5c203adbb91ef5ee44f9b.xcbuilddata
+ValidateCAS /Users/USER/Library/Caches/super-build/cas/compilation-cache/builtin /Applications/Xcode-27.3.0.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/llvm-cas
+validation skipped
+
+ClangStatCache /Applications/Xcode-27.3.0.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/clang-stat-cache /Applications/Xcode-27.3.0.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX27.3.sdk /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/SDKStatCa [cut]
+    cd /Users/USER/repo/RemoteMacroApp.xcodeproj
+    /Applications/Xcode-27.3.0.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/clang-stat-cache /Applications/Xcode-27.3.0.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX27.3.sdk -o /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/SDKStatCaches.noi [cut]
+
+SwiftDriver RemoteMacroApp normal arm64 com.apple.xcode.tools.swift.compiler (in target 'RemoteMacroApp' from project 'RemoteMacroApp')
+    cd /Users/USER/repo
+    builtin-SwiftDriver -- /Applications/Xcode-27.3.0.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/swiftc -module-name RemoteMacroApp -Onone @/Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/Build/Intermediates.noindex/RemoteMacroApp.build/Debug/RemoteMacroApp.build/O [cut]
+
+SwiftEmitModule normal arm64 Emitting\ module\ for\ RemoteMacroApp (in target 'RemoteMacroApp' from project 'RemoteMacroApp')
+
+SwiftCompile normal arm64 (in target 'RemoteMacroApp' from project 'RemoteMacroApp')
+    cd /Users/USER/repo
+    
+
+Cache miss
+SwiftCompile normal arm64 Compiling\ RemoteMacroApp.swift /Users/USER/repo/App/RemoteMacroApp.swift (in target 'RemoteMacroApp' from project 'RemoteMacroApp')
+
+SwiftCompile normal arm64 /Users/USER/repo/App/RemoteMacroApp.swift (in target 'RemoteMacroApp' from project 'RemoteMacroApp')
+    cd /Users/USER/repo
+    builtin-SwiftPerFileCompile RemoteMacroApp.swift
+
+Cache miss
+/Users/USER/repo/App/RemoteMacroApp.swift:24:26: error: value of type 'Text' has no member 'paddin'
+      Text(Self.message).paddin()
+      ~~~~~~~~~~~~~~~~~~ ^~~~~~
+Failed frontend command:
+/Applications/Xcode-27.3.0.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/swift-frontend -frontend -c -primary-file /\^wt/App/RemoteMacroApp.swift -emit-dependencies-path /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/Build/Intermediates.noindex/RemoteMacroApp.build/D [cut]
+SwiftCachingPruneData /Users/USER/Library/Caches/super-build/cas/compilation-cache/builtin /Applications/Xcode-27.3.0.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/swiftc
+
+CompilationCacheMetrics
+note: 0 hits / 2 cacheable tasks (0%)
+
+PruneExplicitPrecompiledModules /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/SDKExplicitPrecompiledModules
+
+PruneExplicitPrecompiledModules /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/Build/Intermediates.noindex/ExplicitPrecompiledModules
+
+PruneExplicitPrecompiledModules /Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/Build/Intermediates.noindex/SwiftExplicitPrecompiledModules
+
+** BUILD FAILED **
+
+
+The following build commands failed:
+	SwiftCompile normal arm64 /Users/USER/repo/App/RemoteMacroApp.swift (in target 'RemoteMacroApp' from project 'RemoteMacroApp')
+	SwiftCompile normal arm64 Compiling\ RemoteMacroApp.swift /Users/USER/repo/App/RemoteMacroApp.swift (in target 'RemoteMacroApp' from project 'RemoteMacroApp')
+	Building project RemoteMacroApp with scheme RemoteMacroApp and configuration Debug
+(3 failures)

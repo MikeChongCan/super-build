@@ -1,0 +1,11 @@
+Test Suite 'Selected tests' started at 2026-12-09 14:25:46.704.
+Test Suite 'MediaKitTests.xctest' started at 2026-12-09 14:25:46.704.
+Test Case '-[MediaKitTests.LegacyTests testPass]' started.
+Test Case '-[MediaKitTests.LegacyTests testPass]' passed (0.045 seconds).
+Test Case '-[MediaKitTests.LegacyTests testBroken]' started.
+/^wt/Packages/MediaKit/Tests/LegacyTests.swift:18: error: -[MediaKitTests.LegacyTests testBroken] : XCTAssertTrue failed
+Test Case '-[MediaKitTests.LegacyTests testBroken]' failed (0.120 seconds).
+Test Suite 'MediaKitTests.xctest' failed at 2026-12-09 14:25:46.900.
+	 Executed 2 tests, with 1 failure (0 unexpected) in 0.165 (0.196) seconds
+✔ Test run with 5 tests in 2 suites passed after 0.080 seconds.
+** TEST FAILED **

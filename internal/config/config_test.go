@@ -1,0 +1,176 @@
+package config
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/MikeChongCan/super-build/internal/model"
+)
+
+func write(t *testing.T, path, text string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func project(t *testing.T, text string) (*Project, error) {
+	t.Helper()
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, ProjectFile), text)
+	return LoadProject(dir)
+}
+
+func wantCode(t *testing.T, err error, code model.ErrorCode, text string) {
+	t.Helper()
+	var e *model.Error
+	if !errors.As(err, &e) || e.Code != code || !strings.Contains(e.Message, text) {
+		t.Errorf("error = %v, want %s with %q", err, code, text)
+	}
+}
+
+func TestLoadProject(t *testing.T) {
+	p, err := project(t, `
+version = 1
+default_scheme = "App"
+[schemes.App]
+project = "App.xcodeproj"
+platform = "macos"
+prefix_mapping = false
+[schemes.App.build_settings]
+ROOT = "{{worktree}}/x:{{derived_data}}"
+[spm]
+packages_dir = "Packages"
+default_timeout = "10m"
+[spm.timeouts]
+Slow = "90"
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := p.Schemes["App"]
+	if s.UsesPrefixMapping() || !s.SharesHostTools() {
+		t.Errorf("defaults: mapping %v, shared %v", s.UsesPrefixMapping(), s.SharesHostTools())
+	}
+	if got := Expand(s.BuildSettings, "/wt", "/dd")["ROOT"]; got != "/wt/x:/dd" {
+		t.Errorf("Expand = %q", got)
+	}
+	if p.SPM.Timeout("Slow") != 90*time.Second || p.SPM.Timeout("Other") != 10*time.Minute {
+		t.Errorf("timeouts: %v %v", p.SPM.Timeout("Slow"), p.SPM.Timeout("Other"))
+	}
+	if p, err := LoadProject(t.TempDir()); err != nil || p.Version != 1 {
+		t.Errorf("missing file: %+v, %v", p, err)
+	}
+}
+
+func TestProjectRejects(t *testing.T) {
+	for name, tc := range map[string]struct{ text, message string }{
+		"trust":            {"version = 1\n[trust]\nskip_macro_validation = true", "[trust] is not allowed"},
+		"cache":            {"version = 1\n[cache]\nmin_free_gb = 0", "[cache] is not allowed"},
+		"unknown key":      {"version = 1\nschema = 'x'", "unknown key: schema"},
+		"unknown sub key":  {"version = 1\n[schemes.A]\ntrust = true", "unknown key: schemes.A.trust"},
+		"no version":       {"default_scheme = 'A'", "version must be 1"},
+		"new version":      {"version = 2", "version must be 1"},
+		"syntax":           {"version = ", ProjectFile},
+		"two containers":   {"version = 1\n[schemes.A]\nproject = 'A.xcodeproj'\nworkspace = 'A.xcworkspace'", "not both"},
+		"platform":         {"version = 1\n[schemes.A]\nplatform = 'tvos'", "platform \"tvos\""},
+		"default scheme":   {"version = 1\ndefault_scheme = 'B'\n[schemes.A]\nplatform = 'macos'", "default_scheme"},
+		"option as name":   {"version = 1\n[schemes.A.build_settings]\n-skipMacroValidation = '1'", "not a valid name"},
+		"env name":         {"version = 1\n[schemes.A.build_env]\n'A B' = '1'", "not a valid name"},
+		"timeout":          {"version = 1\n[spm]\ndefault_timeout = 'soon'", "default_timeout"},
+		"two xcode values": {"version = 1\n[xcode]\nversion = '27'\nversion_file = 'x'", "not both"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := project(t, tc.text)
+			wantCode(t, err, model.CodeConfig, tc.message)
+		})
+	}
+}
+
+func TestNewProjectFileCanBeRead(t *testing.T) {
+	data, err := NewProjectFile("My App", Scheme{Workspace: "a b/App.xcworkspace", Platform: PlatformIOSSimulator})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := project(t, string(data))
+	if err != nil {
+		t.Fatalf("%v\n%s", err, data)
+	}
+	if s := p.Schemes["My App"]; p.DefaultScheme != "My App" || s.Workspace != "a b/App.xcworkspace" || s.Platform != PlatformIOSSimulator {
+		t.Errorf("%+v", p)
+	}
+}
+
+// environment returns a getenv for a new home folder with the user config `text`.
+func environment(t *testing.T, text string, vars map[string]string) func(string) string {
+	t.Helper()
+	home := t.TempDir()
+	if text != "" {
+		write(t, filepath.Join(home, ".config", "super-build", "config.toml"), text)
+	}
+	return func(name string) string {
+		if name == "HOME" {
+			return home
+		}
+		return vars[name]
+	}
+}
+
+func TestSettingsPrecedence(t *testing.T) {
+	user := "[cache]\nmin_free_gb = 7\nmax_idle_days = 0\n[trust]\nskip_macro_validation = true\n"
+
+	s, err := LoadSettings(environment(t, "", nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := (Limits{60, 100, 10, 200, 40, 14}); s.Limits != want || s.SkipMacroValidation || s.SkipPluginValidation || !s.AutoClean {
+		t.Errorf("defaults: %+v", s)
+	}
+	if !strings.HasSuffix(s.CacheRoot, "/Library/Caches/super-build") {
+		t.Errorf("cache root: %s", s.CacheRoot)
+	}
+
+	if s, err = LoadSettings(environment(t, user, nil)); err != nil {
+		t.Fatal(err)
+	}
+	if s.Limits.MinFreeGB != 7 || s.Limits.MaxIdleDays != 0 || s.Limits.CASMaxGB != 100 || !s.SkipMacroValidation {
+		t.Errorf("user file: %+v", s)
+	}
+
+	if s, err = LoadSettings(environment(t, user, map[string]string{
+		"SUPER_BUILD_MIN_FREE_GB": "9", "SUPER_BUILD_SKIP_MACRO_VALIDATION": "false", "CI": "true",
+		"SUPER_BUILD_XCODE_DEVELOPER_DIR": "/one", "DEVELOPER_DIR": "/two", "SUPER_BUILD_LOCK_WAIT_SEC": "0",
+	})); err != nil {
+		t.Fatal(err)
+	}
+	if s.Limits.MinFreeGB != 9 || s.SkipMacroValidation || s.AutoClean || s.DeveloperDir != "/two" || s.LockWait != 0 {
+		t.Errorf("environment: %+v", s)
+	}
+}
+
+func TestSettingsReject(t *testing.T) {
+	for _, text := range []string{"[cache]\nmin_free = 1", "[schemes.App]\nplatform = 'macos'", "[cache]\nmin_free_gb = -1"} {
+		_, err := LoadSettings(environment(t, text, nil))
+		wantCode(t, err, model.CodeConfig, "config.toml")
+	}
+	for name, value := range map[string]string{"SUPER_BUILD_CAS_MAX_GB": "-1", "SUPER_BUILD_AUTOCLEAN": "maybe"} {
+		_, err := LoadSettings(environment(t, "", map[string]string{name: value}))
+		wantCode(t, err, model.CodeUsage, name)
+	}
+}
+
+func TestUserFileUsesXDG(t *testing.T) {
+	got := UserFile(func(name string) string {
+		return map[string]string{"HOME": "/h", "XDG_CONFIG_HOME": "/x"}[name]
+	})
+	if got != "/x/super-build/config.toml" {
+		t.Error(got)
+	}
+}

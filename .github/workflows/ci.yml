@@ -1,0 +1,48 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call: # release.yml runs the same checks
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: xcode-27 # GitHub-hosted macOS image with Xcode 27
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: gofmt
+        run: |
+          files=$(gofmt -l .)
+          if [ -n "$files" ]; then
+            echo "::error::run gofmt -w on: $files"
+            exit 1
+          fi
+      - run: go vet ./...
+      - run: go test ./...
+      - run: go test -race ./internal/cache ./internal/mcpserver
+      - run: go build -o "$RUNNER_TEMP/super-build" ./cmd/super-build
+      - name: Package
+        run: scripts/package.sh 0.0.0-ci "$RUNNER_TEMP/dist"
+      - name: Find Xcode 27
+        id: xcode
+        run: |
+          newest=$(find /Applications -maxdepth 1 -name 'Xcode_27*.app' ! -type l | sort -V | tail -1)
+          if [ -n "$newest" ]; then
+            echo "DEVELOPER_DIR=$newest/Contents/Developer" >> "$GITHUB_ENV"
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning title=e2e skipped::This runner has no Xcode 27, so scripts/e2e.sh did not run."
+          fi
+      - name: End-to-end test
+        if: steps.xcode.outputs.found == 'true'
+        run: scripts/e2e.sh

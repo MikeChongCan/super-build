@@ -1,0 +1,54 @@
+{
+  "schema_version": 1,
+  "ok": false,
+  "exit_code": 65,
+  "operation": "parse_fixture",
+  "cache": {
+    "remarks_enabled": true,
+    "hits": 1,
+    "misses": 1,
+    "hit_rate_pct": 50
+  },
+  "summary": {
+    "error_count": 3,
+    "warning_count": 1,
+    "tests_total": 0,
+    "tests_passed": 0,
+    "tests_failed": 0,
+    "tests_skipped": 0,
+    "errors_omitted": 0,
+    "warnings_omitted": 0,
+    "failing_tests_omitted": 0
+  },
+  "errors": [
+    {
+      "file": "App/Foo.swift",
+      "raw_file": "/^wt/App/Foo.swift",
+      "line": 84,
+      "column": 12,
+      "message": "cannot find 'bar' in scope",
+      "kind": "swift_error",
+      "count": 2
+    },
+    {
+      "file": "App/Bar.m",
+      "raw_file": "/^wt/App/Bar.m",
+      "line": 42,
+      "column": 9,
+      "message": "use of undeclared identifier 'baz'",
+      "kind": "clang_error",
+      "count": 1
+    }
+  ],
+  "warnings": [
+    {
+      "file": "/Users/USER/Library/Caches/super-build/dd/wt-repo-0123abcd/SourcePackages/checkouts/SomePkg/Sources/A.swift",
+      "raw_file": "/^dd/SourcePackages/checkouts/SomePkg/Sources/A.swift",
+      "line": 12,
+      "column": 5,
+      "message": "'oldAPI()' is deprecated",
+      "kind": "swift_warning",
+      "count": 1
+    }
+  ]
+}
