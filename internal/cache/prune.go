@@ -10,6 +10,8 @@ import (
 	"strings"
 	"time"
 
+	"golang.org/x/sys/unix"
+
 	"github.com/MikeChongCan/super-build/internal/config"
 	"github.com/MikeChongCan/super-build/internal/model"
 )
@@ -142,8 +144,8 @@ func (p *pruner) run() {
 		p.remove(u, "leftover")
 	}
 
-	stamp := filepath.Join(p.Root, "last-prune")
-	if info, err := os.Stat(stamp); err == nil && !p.opts.Force && !p.opts.DryRun &&
+	stamp := filepath.Join(p.Root, string(locks), "last-prune")
+	if info, err := os.Lstat(stamp); err == nil && !p.opts.Force && !p.opts.DryRun &&
 		now.Sub(info.ModTime()) < scanInterval && (minFree == 0 || p.rep.FreeBytes >= minFree) {
 		return
 	}
@@ -158,7 +160,7 @@ func (p *pruner) run() {
 
 	tools, toolBytes := p.candidates(HostTools)
 	p.rep.HostToolsBytes = toolBytes
-	for _, d := range plan(tools, p.rep.FreeBytes, toolBytes, 0, int64(lim.HostToolsMaxGB)*gib, maxIdle, now) {
+	for _, d := range plan(tools, p.rep.FreeBytes, toolBytes, minFree, int64(lim.HostToolsMaxGB)*gib, maxIdle, now) {
 		p.remove(d.unit, d.reason)
 	}
 
@@ -179,10 +181,21 @@ func (p *pruner) run() {
 		p.rep.Warnings = append(p.rep.Warnings, fmt.Sprintf("low disk space: %d GB free on the volume of %s, min_free_gb is %d", p.rep.FreeBytes/gib, p.Root, lim.MinFreeGB))
 	}
 	if !p.opts.DryRun {
-		if f, err := os.Create(stamp); err == nil {
-			_ = f.Close()
-			_ = os.Chtimes(stamp, now, now)
-		}
+		touch(stamp, now)
+	}
+}
+
+// touch sets the time of a regular file, which it creates when needed. It never follows a symlink.
+func touch(path string, now time.Time) {
+	fd, err := unix.Open(path, unix.O_CREAT|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_WRONLY|unix.O_CLOEXEC, 0o644)
+	if err != nil {
+		return
+	}
+	defer func() { _ = unix.Close(fd) }()
+	var st unix.Stat_t
+	if unix.Fstat(fd, &st) == nil && st.Mode&unix.S_IFMT == unix.S_IFREG {
+		tv := unix.NsecToTimeval(now.UnixNano())
+		_ = unix.Futimes(fd, []unix.Timeval{tv, tv})
 	}
 }
 
@@ -245,15 +258,22 @@ func (p *pruner) delete(u unit, file *logFile, bytes int64, lastUsed time.Time, 
 	if file != nil {
 		path = file.path
 	}
-	if p.opts.DryRun && !u.owned {
-		p.skip(path, refuseNotOwned, 0)
-		return
-	}
-	if !p.opts.DryRun {
+	if p.opts.DryRun {
+		if !u.owned {
+			p.skip(path, refuseNotOwned, 0)
+			return
+		}
+		if locked, pid := probe(p.lockFile(u.kind, u.name)); locked {
+			p.skip(path, refuseLocked, pid)
+			return
+		}
+	} else {
 		if err := p.Store.remove(u, file); err != nil {
 			var r refusal
 			if !errors.As(err, &r) {
 				r = refusal(err.Error())
+			} else if err != error(r) { // the folder could not go back to its place
+				p.rep.Warnings = append(p.rep.Warnings, err.Error())
 			}
 			p.skip(path, r, 0)
 			return

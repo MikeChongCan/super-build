@@ -3,7 +3,10 @@ package xcode
 import (
 	"context"
 	"errors"
+	"fmt"
+	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -19,7 +22,7 @@ func TestBuildSettings(t *testing.T) {
 	p := settingsParams{worktree: "/private/var/wt", derivedData: "/dd", casPath: "/cas", casLimitGB: 2, prefixMapping: true, project: map[string]string{"B": "2", "A": "1"}}
 	got := buildSettings(p)
 	for _, want := range []string{
-		"COMPILATION_CACHE_ENABLE_CACHING=YES", "COMPILATION_CACHE_CAS_PATH=/cas", "COMPILATION_CACHE_LIMIT_SIZE=2147483648",
+		"SUPER_BUILD_WORKTREE=/private/var/wt", "COMPILATION_CACHE_ENABLE_CACHING=YES", "COMPILATION_CACHE_CAS_PATH=/cas", "COMPILATION_CACHE_LIMIT_SIZE=2147483648",
 		"SWIFT_ENABLE_PREFIX_MAPPING=YES", "CLANG_ENABLE_PREFIX_MAPPING=YES", "COMPILER_INDEX_STORE_ENABLE=NO",
 		"SWIFT_OTHER_PREFIX_MAPPINGS=$(inherited) /private/var/wt=/^wt /var/wt=/^wt /dd=/^dd",
 	} {
@@ -41,6 +44,19 @@ func TestBuildSettings(t *testing.T) {
 	}
 	if !strings.Contains(text, "SUPER_BUILD_HOST_DIR_com_apple_product_type_tool_host_build=/tools/key") {
 		t.Errorf("no host tools folder:\n%s", text)
+	}
+}
+
+// A project config may set everything except what buildSettings sets. Settings for the linker
+// and the search paths are allowed there: they stop shared host tools.
+func TestProjectCannotSetOwnedSettings(t *testing.T) {
+	for _, mapping := range []bool{true, false} {
+		for _, arg := range buildSettings(settingsParams{worktree: "/wt", derivedData: "/dd", casPath: "/cas", casLimitGB: 1, prefixMapping: mapping, linker: "/ld", hostToolsDir: "/t", cacheRemarks: true}) {
+			name, _, _ := strings.Cut(arg, "=")
+			if config.OwnsSetting(name) == slices.Contains(redirected, name) {
+				t.Errorf("%s: owned %v", name, config.OwnsSetting(name))
+			}
+		}
 	}
 }
 
@@ -81,7 +97,7 @@ func TestBuildSuccess(t *testing.T) {
 	}
 
 	// Nothing changed, so the second build does not resolve the packages again.
-	f.run(RunRequest{Action: "build", TrustMacros: true, TrustPlugins: true})
+	f.run(RunRequest{Action: "build", TrustMacros: new(true), TrustPlugins: new(true)})
 	if n := len(f.calls("-resolvePackageDependencies")); n != 1 {
 		t.Errorf("%d resolve steps", n)
 	}
@@ -92,12 +108,7 @@ func TestBuildSuccess(t *testing.T) {
 
 func TestBuildSharesHostTools(t *testing.T) {
 	f := newFixture(t, "exit 0")
-	write(t, filepath.Join(f.tmp, "state.json"), stateJSON(7, remote))
-	target, err := ResolveTarget(f.env, TargetRequest{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	write(t, resolvedPath(target.Container), pinsJSON("remote", "abc"))
+	f.useRemotePackage()
 	r := f.run(RunRequest{Action: "build"})
 	if !r.OK || r.HostTools.State != model.HostToolsShared || !exists(r.HostTools.Dir) {
 		t.Fatalf("%s %+v", r.Message, r.HostTools)
@@ -109,6 +120,61 @@ func TestBuildSharesHostTools(t *testing.T) {
 	f.run(RunRequest{Action: "clean"})
 	if clean := f.calls(" clean"); len(clean) != 1 || strings.Contains(clean[0], r.HostTools.Dir) {
 		t.Errorf("clean must not see the shared folder: %q", clean)
+	}
+}
+
+// The compiler reads the checkout, not the pin. So every shared build looks at the checkout, also
+// when the package graph is known.
+func TestChangedCheckoutIsIsolated(t *testing.T) {
+	for name, change := range map[string]func(t *testing.T, dir string){
+		"changed file": func(t *testing.T, dir string) { write(t, filepath.Join(dir, "Package.swift"), "// changed") },
+		"new file":     func(t *testing.T, dir string) { write(t, filepath.Join(dir, "Sources", "new.swift"), "") },
+		"other commit": func(t *testing.T, dir string) {
+			if out, err := exec.Command("git", "-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", "x").CombinedOutput(); err != nil {
+				t.Fatalf("%s", out)
+			}
+		},
+		"no repository": func(t *testing.T, dir string) {
+			if err := os.Rename(filepath.Join(dir, ".git"), filepath.Join(filepath.Dir(dir), "old")); err != nil {
+				t.Fatal(err)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t, "exit 0")
+			f.useRemotePackage()
+			r := f.run(RunRequest{Action: "build"})
+			if !r.OK || r.HostTools.State != model.HostToolsShared {
+				t.Fatalf("%s %+v", r.Message, r.HostTools)
+			}
+			change(t, filepath.Join(r.Paths.DerivedData, "SourcePackages", "checkouts", "remote"))
+			t.Setenv("GIT_DIR", filepath.Join(f.tmp, "remote", ".git")) // as in a git hook that starts a build
+			r = f.run(RunRequest{Action: "build"})
+			if !r.OK || r.HostTools.State != model.HostToolsIsolated || !strings.Contains(r.HostTools.Reason, "remote") {
+				t.Errorf("%s %+v", r.Message, r.HostTools)
+			}
+			if n := len(f.calls("-resolvePackageDependencies")); n != 1 {
+				t.Errorf("%d resolve steps: the second build must use the record", n)
+			}
+		})
+	}
+}
+
+// With these arguments the caller forbids a change of the packages, and a resolve step could make one.
+func TestCallerControlsPackages(t *testing.T) {
+	for _, flag := range []string{"-onlyUsePackageVersionsFromResolvedFile", "-disableAutomaticPackageResolution", "-skipPackageUpdates"} {
+		f := newFixture(t, "exit 0")
+		f.useRemotePackage()
+		r := f.run(RunRequest{Action: "build", ExtraArgs: []string{flag}})
+		if !r.OK || r.HostTools.State != model.HostToolsIsolated || !strings.Contains(r.HostTools.Reason, flag) {
+			t.Errorf("%s: %+v", flag, r.HostTools)
+		}
+		if n := len(f.calls("-resolvePackageDependencies")); n != 0 {
+			t.Errorf("%s: %d resolve steps", flag, n)
+		}
+		if c := f.calls("COMPILATION_CACHE_CAS_PATH"); len(c) != 1 || strings.Count(c[0], flag) != 1 {
+			t.Errorf("%s: %q", flag, c)
+		}
 	}
 }
 
@@ -179,6 +245,107 @@ func TestDryRunChangesNothing(t *testing.T) {
 	}
 }
 
+func TestDryRunNeedsAPlatform(t *testing.T) {
+	f := newFixture(t, "exit 0")
+	r := Execute(context.Background(), f.env, RunRequest{Action: "build", DryRun: true}, io.Discard)
+	wantError(t, r, model.CodePlatform, model.ExitUsage)
+	if len(r.Candidates) != len(config.Platforms) || r.Candidates[0].Platform != config.PlatformMacOS {
+		t.Errorf("candidates: %+v", r.Candidates)
+	}
+	if exists(f.env.Settings.CacheRoot) || exists(f.trace) {
+		t.Error("the dry run created the cache folder or started xcodebuild")
+	}
+}
+
+// The limit covers all child processes together, not each one.
+func TestOneTimeLimit(t *testing.T) {
+	f := newFixture(t, `sleep 1.2`)
+	path := Selection{DeveloperDir: f.env.Settings.DeveloperDir}.Xcodebuild()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, path, strings.Replace(string(data), "case ", "case \" $* \" in *-resolvePackageDependencies*|*-showBuildSettings*) sleep 1.2 ;; esac\ncase ", 1))
+	wantError(t, f.run(RunRequest{Action: "build", Timeout: 2 * time.Second}), model.CodeTimeout, model.ExitTimeout)
+
+	r := Execute(context.Background(), f.env, RunRequest{Action: "build", Timeout: 500 * time.Millisecond}, io.Discard)
+	wantError(t, r, model.CodeTimeout, model.ExitTimeout) // during the platform detection
+
+	if err := os.MkdirAll(filepath.Join(f.tmp, "products", "App.app"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	slow := func(ctx context.Context, _ LaunchRequest) (*model.RunInfo, error) {
+		select {
+		case <-ctx.Done():
+		case <-time.After(10 * time.Second):
+		}
+		return nil, errors.New("the launcher stopped")
+	}
+	wantError(t, f.run(RunRequest{Action: "run", Launcher: slow, Timeout: 5 * time.Second}), model.CodeTimeout, model.ExitTimeout)
+}
+
+func TestDestinationOfRun(t *testing.T) {
+	f := newFixture(t, "exit 0")
+	if err := os.MkdirAll(filepath.Join(f.tmp, "products", "App.app"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	var got LaunchRequest
+	run := func(platform, destination, device string) *model.Result {
+		got = LaunchRequest{}
+		return Execute(context.Background(), f.env, RunRequest{
+			Action: "run", TargetRequest: TargetRequest{Platform: platform}, Destination: destination, Device: device,
+			Launcher: func(_ context.Context, req LaunchRequest) (*model.RunInfo, error) {
+				got = req
+				return &model.RunInfo{PID: 1}, nil
+			},
+		}, io.Discard)
+	}
+	if r := run("", "platform=iOS Simulator, id=SIM-1", ""); !r.OK || got.Platform != config.PlatformIOSSimulator || got.Device != "SIM-1" {
+		t.Errorf("%s: %+v", r.Message, got)
+	}
+	if r := run("", "platform=macOS,arch=arm64", ""); !r.OK || got.Platform != config.PlatformMacOS {
+		t.Errorf("%s: %+v", r.Message, got)
+	}
+	for _, tc := range [][3]string{
+		{"", "platform=iOS Simulator,name=iPhone 17", ""},
+		{"", "generic/platform=iOS", ""},
+		{"", "platform=tvOS Simulator,id=X", ""},
+		{"macos", "platform=iOS,id=X", ""},
+		{"", "platform=iOS,id=X", "Y"},
+	} {
+		wantError(t, run(tc[0], tc[1], tc[2]), model.CodeUsage, model.ExitUsage)
+	}
+	if r := run("", "platform=iOS Simulator,name=iPhone 17", ""); !strings.Contains(strings.Join(r.NextSteps, " "), "--device") {
+		t.Errorf("next steps: %q", r.NextSteps)
+	}
+	f.env.Project.Schemes = map[string]config.Scheme{"App": {Platform: config.PlatformMacOS}}
+	wantError(t, run("", "platform=iOS,id=X", ""), model.CodeUsage, model.ExitUsage)
+}
+
+func TestMoreThanOneApp(t *testing.T) {
+	f := newFixture(t, "exit 0")
+	two := func(a, b string) {
+		var list []string
+		for _, n := range []string{a, b} {
+			list = append(list, fmt.Sprintf(`{"target":"%s","buildSettings":{"TARGET_BUILD_DIR":"%s","FULL_PRODUCT_NAME":"%s.app"}}`, n, f.tmp, n))
+			if err := os.MkdirAll(filepath.Join(f.tmp, n+".app"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		write(t, filepath.Join(f.tmp, "settings.json"), "["+strings.Join(list, ",")+"]")
+	}
+	two("Other", "App")
+	if r := f.run(RunRequest{Action: "app-path"}); !r.OK || r.Paths.AppPath != filepath.Join(f.tmp, "App.app") {
+		t.Errorf("the target with the name of the scheme must win: %+v", r)
+	}
+	two("One", "Two")
+	r := f.run(RunRequest{Action: "app-path"})
+	wantError(t, r, model.CodeAmbiguous, model.ExitUsage)
+	if len(r.Candidates) != 2 || !slices.Equal(r.Candidates[1].Flags(), []string{"--app-path", filepath.Join(f.tmp, "Two.app")}) {
+		t.Errorf("candidates: %+v", r.Candidates)
+	}
+}
+
 func TestSpacesInThePath(t *testing.T) {
 	f := newFixture(t, "exit 0")
 	f.env.RepoRoot = filepath.Join(f.tmp, "my repo")
@@ -208,7 +375,12 @@ func TestPlatformIsDetectedOnce(t *testing.T) {
 
 func TestAppPathAndRun(t *testing.T) {
 	f := newFixture(t, "exit 0")
-	wantError(t, f.run(RunRequest{Action: "app-path"}), model.CodeAppNotFound, model.ExitFailure)
+	r := f.run(RunRequest{Action: "app-path"})
+	wantError(t, r, model.CodeAppNotFound, model.ExitFailure)
+	// xcodebuild creates the folder when it is missing, and then the cleanup would never delete it.
+	if !exists(filepath.Join(r.Paths.DerivedData, ".super-build-owner")) {
+		t.Error("app-path made a DerivedData folder without a marker")
+	}
 	app := filepath.Join(f.tmp, "products", "App.app")
 	if err := os.MkdirAll(app, 0o755); err != nil {
 		t.Fatal(err)
@@ -223,7 +395,7 @@ func TestAppPathAndRun(t *testing.T) {
 		got = req
 		return &model.RunInfo{PID: 7}, nil
 	}
-	r := f.run(RunRequest{Action: "run", Launcher: launcher, RunEnv: map[string]string{"B": "flag"}, RunArgs: []string{"x"}})
+	r = f.run(RunRequest{Action: "run", Launcher: launcher, RunEnv: map[string]string{"B": "flag"}, RunArgs: []string{"x"}})
 	if !r.OK || r.Run.PID != 7 || got.AppPath != app || got.Env["A"] != f.env.RepoRoot || got.Env["B"] != "flag" {
 		t.Errorf("%+v, launch %+v", r, got)
 	}

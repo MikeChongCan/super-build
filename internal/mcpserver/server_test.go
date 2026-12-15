@@ -213,6 +213,58 @@ func TestToolArgumentsAreCLIFlags(t *testing.T) {
 	}
 }
 
+// False is a choice of the caller, and it must not look like "not given".
+func TestFalseIsPassedOn(t *testing.T) {
+	argv, err := childTools[0].parse([]byte(`{"skip_macro_validation":false,"skip_plugin_validation":true,"cache_remarks":false}`))
+	if got := strings.Join(argv, " "); err != nil || got != "xcode build --format=json --skip-macro-validation=false --skip-plugin-validation=true --cache-remarks=false" {
+		t.Errorf("%s, %v", got, err)
+	}
+}
+
+// The child needs time to stop its build. Everybody who cancels must wait for it.
+func TestEveryCancelWaits(t *testing.T) {
+	for name, second := range map[string]func(jm *JobManager, id string){
+		"second cancel": func(jm *JobManager, id string) { jm.Cancel(id) },
+		"shutdown":      func(jm *JobManager, _ string) { jm.CancelAll() },
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			bin := filepath.Join(dir, "child")
+			writeScript(t, bin, `trap 'touch "$1/stopping"; sleep 0.7; exit 1' TERM
+touch "$1/ready"
+while :; do sleep 0.02; done
+`)
+			waitFor := func(file string) {
+				for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
+					if _, err := os.Stat(filepath.Join(dir, file)); err == nil {
+						return
+					}
+				}
+				t.Fatalf("no %s", file)
+			}
+			jm := NewJobManager()
+			job, err := jm.Start("xcode_build", bin, []string{dir}, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			waitFor("ready")
+			first := make(chan struct{})
+			go func() { defer close(first); jm.Cancel(job.JobID) }()
+			waitFor("stopping")
+			second(jm, job.JobID)
+			if now, _ := jm.Status(job.JobID); now.FinishedAt == "" || now.State != JobCancelled {
+				t.Errorf("the child still runs: %+v", now)
+			}
+			<-first
+		})
+	}
+	jm := NewJobManager()
+	jm.CancelAll()
+	if job, err := jm.Start("xcode_build", "/usr/bin/true", nil, nil); err == nil {
+		t.Errorf("a job started after the shutdown: %+v", job)
+	}
+}
+
 func TestJobArgumentsAreStrict(t *testing.T) {
 	c := connect(t, Options{ExecPath: fakeCLI(t)}, nil)
 	for _, in := range []jobStartInput{

@@ -84,7 +84,29 @@ Agents: run "super-build skill" for the workflow and "super-build schema" for al
 		a.initCmd(), a.xcodeCmd(), a.spmCmd(), a.targetsCmd(), a.appCmd(), a.cacheCmd(), a.doctorCmd(),
 		a.schemaCmd(), a.skillCmd(), a.mcpCmd(), a.versionCmd(),
 	)
+	for _, cmd := range root.Commands() {
+		if cmd.HasSubCommands() && cmd.RunE == nil {
+			needAction(cmd)
+		}
+	}
 	return root
+}
+
+// needAction makes a command group fail without a known action. cobra prints the help text then
+// and exits with 0, which looks like a success without a result.
+func needAction(group *cobra.Command) {
+	var actions []string
+	for _, c := range group.Commands() {
+		actions = append(actions, c.Name())
+	}
+	group.FParseErrWhitelist.UnknownFlags = true // the wrong action is the error, not its flags
+	group.RunE = func(cmd *cobra.Command, args []string) error {
+		problem := "needs an action"
+		if len(args) > 0 {
+			problem = fmt.Sprintf("has no action %q", args[0])
+		}
+		return fmt.Errorf("%s %s; use one of: %s", cmd.CommandPath(), problem, strings.Join(actions, ", "))
+	}
 }
 
 func (a *app) json() bool {
@@ -211,6 +233,10 @@ func (a *app) retry(flags []string) string {
 			if !hasValue && i+1 < len(own) && !strings.HasPrefix(own[i+1], "--") {
 				i++
 			}
+			continue
+		}
+		if replaced["--app-path"] && own[i] == "app-path" && i > 0 && own[i-1] == "xcode" {
+			out = append(out, "run") // only `run` can take the app
 			continue
 		}
 		out = append(out, own[i])

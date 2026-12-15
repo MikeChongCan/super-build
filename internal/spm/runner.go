@@ -55,7 +55,7 @@ func isPackage(dir string) bool {
 }
 
 // findPackage returns the package folder: --package-path, then --package in packages_dir, then a
-// package in the repository root.
+// package in the repository root, then the only package in packages_dir.
 func findPackage(env *xcode.Env, req RunRequest) (string, error) {
 	var dir string
 	switch {
@@ -76,6 +76,10 @@ func findPackage(env *xcode.Env, req RunRequest) (string, error) {
 		dir = env.RepoRoot
 	default:
 		names := ListPackages(env)
+		if len(names) == 1 {
+			dir = filepath.Join(env.RepoRoot, env.Project.SPM.PackagesDir, names[0])
+			break
+		}
 		if len(names) == 0 {
 			return "", model.Errorf(model.CodePackageNotFound, "no Package.swift in %s", env.RepoRoot).Steps("Pass --package-path DIR")
 		}
@@ -127,6 +131,9 @@ func execute(ctx context.Context, env *xcode.Env, req RunRequest, progress io.Wr
 		return nil
 	}
 
+	ctx, cancel := xcode.WithTimeLimit(ctx, "swift "+req.Action, timeout)
+	defer cancel()
+
 	// Two complete test runs at the same time make tests with time limits fail.
 	if req.Action == "test" && req.Filter == "" && !contains(req.ExtraArgs, "--filter") {
 		lock, err := env.Store.LockMachine("spm-test", "the complete swift test run", 0)
@@ -156,7 +163,7 @@ func execute(ctx context.Context, env *xcode.Env, req RunRequest, progress io.Wr
 
 	parser := logparse.New(logparse.Options{RepoRoot: env.RepoRoot, TailLines: env.Settings.TailLines})
 	run, runErr, logErr := logparse.Run(ctx, parser, logFile, proc.RunOptions{
-		Name: argv[0], Args: argv[1:], Dir: dir, Env: xcode.EnvWithDeveloperDir(nil, sel.DeveloperDir), Timeout: timeout,
+		Name: argv[0], Args: argv[1:], Dir: dir, Env: xcode.EnvWithDeveloperDir(nil, sel.DeveloperDir),
 	})
 	parser.ApplyToResult(res, run.ExitCode)
 	res.ExitCode = run.ExitCode
@@ -164,12 +171,8 @@ func execute(ctx context.Context, env *xcode.Env, req RunRequest, progress io.Wr
 
 	openLog := "less " + logPath
 	switch {
-	case run.StartFailed:
-		return model.Errorf(model.CodeStartFailed, "%v", runErr)
-	case run.TimedOut:
-		return model.Errorf(model.CodeTimeout, "swift %s was stopped after %s", req.Action, timeout)
-	case run.Canceled:
-		return model.Errorf(model.CodeCancelled, "swift %s was cancelled", req.Action)
+	case runErr != nil || run.TimedOut:
+		return xcode.ChildError(ctx, "swift "+req.Action, run, runErr)
 	case run.ExitCode != 0 && req.Action == "test" && res.Summary.TestsFailed > 0:
 		return model.Errorf(model.CodeTestFailed, "%d of %d tests failed", res.Summary.TestsFailed, res.Summary.TestsTotal).
 			Steps("Fix the problems in `failing_tests`", openLog)

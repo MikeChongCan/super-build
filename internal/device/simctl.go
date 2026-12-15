@@ -103,7 +103,8 @@ func LaunchIOSSimulator(ctx context.Context, req xcode.LaunchRequest) (*model.Ru
 	}
 
 	if req.StopAfter {
-		termCmd := exec.CommandContext(ctx, "xcrun", "simctl", "terminate", target.UDID, bundleID)
+		// The app must also stop when the time limit ended the log.
+		termCmd := exec.CommandContext(context.WithoutCancel(ctx), "xcrun", "simctl", "terminate", target.UDID, bundleID)
 		termCmd.Env = baseEnv
 		_ = termCmd.Run()
 		info.Stopped = true

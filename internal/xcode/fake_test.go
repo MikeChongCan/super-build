@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -76,9 +77,9 @@ case " $* " in
   *" -showBuildSettings "*) cat "$FAKE_SETTINGS"; exit 0 ;;
   *" -resolvePackageDependencies "*)
     if [ -f "$FAKE_STATE" ]; then
-      mkdir -p "$dd/SourcePackages/checkouts/remote"
+      mkdir -p "$dd/SourcePackages/checkouts"
       cp "$FAKE_STATE" "$dd/SourcePackages/workspace-state.json"
-      echo 'let package = Package(name: "remote")' > "$dd/SourcePackages/checkouts/remote/Package.swift"
+      git -C / clone -q "$FAKE_REMOTE" "$dd/SourcePackages/checkouts/remote" || exit 1
     fi
     exit 0 ;;
 esac
@@ -106,6 +107,10 @@ func newFixture(t *testing.T, build string) *fixture {
 	f := &fixture{t: t, tmp: tmp, trace: filepath.Join(tmp, "trace")}
 	t.Setenv("TRACE", f.trace)
 	t.Setenv("FAKE_STATE", filepath.Join(tmp, "state.json"))
+	// /usr/bin/git asks the Xcode in DEVELOPER_DIR for the real git, and the fake Xcode has none.
+	write(t, filepath.Join(tmp, "bin", "git"), "#!/bin/sh\nunset DEVELOPER_DIR\nexec /usr/bin/git \"$@\"\n")
+	t.Setenv("PATH", filepath.Join(tmp, "bin")+":"+os.Getenv("PATH"))
+	t.Setenv("FAKE_REMOTE", filepath.Join(tmp, "remote"))
 	t.Setenv("FAKE_SETTINGS", filepath.Join(tmp, "settings.json"))
 	t.Setenv("SUPER_BUILD_KILL_GRACE_MS", "200")
 	write(t, filepath.Join(tmp, "settings.json"), fmt.Sprintf(macSettings, filepath.Join(tmp, "products")))
@@ -129,6 +134,29 @@ func (f *fixture) run(req RunRequest) *model.Result {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	return Execute(ctx, f.env, req, io.Discard)
+}
+
+// useRemotePackage gives the project one pinned package, which is a real git repository.
+func (f *fixture) useRemotePackage() {
+	f.t.Helper()
+	repo := filepath.Join(f.tmp, "remote")
+	write(f.t, filepath.Join(repo, "Package.swift"), `let package = Package(name: "remote")`)
+	var out []byte
+	for _, args := range [][]string{{"init", "-q"}, {"add", "-A"}, {"-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "commit", "-qm", "x"}, {"rev-parse", "HEAD"}} {
+		cmd := exec.Command("git", append([]string{"-C", repo}, args...)...)
+		var err error
+		if out, err = cmd.Output(); err != nil {
+			f.t.Fatalf("git %v: %v", args, err)
+		}
+	}
+	d := remote
+	d.revision = strings.TrimSpace(string(out))
+	write(f.t, filepath.Join(f.tmp, "state.json"), stateJSON(7, d))
+	target, err := ResolveTarget(f.env, TargetRequest{})
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	write(f.t, resolvedPath(target.Container), pinsJSON("remote", d.revision))
 }
 
 // calls returns the recorded xcodebuild calls with this text.

@@ -4,6 +4,32 @@ All important changes are in this file. The format is [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+### Added
+
+- Every build gets the setting `SUPER_BUILD_WORKTREE` with the path of the worktree. Use `$(SUPER_BUILD_WORKTREE)` in `Info.plist` or in target settings instead of `{{worktree}}` in `build_settings`.
+- `--skip-macro-validation`, `--skip-plugin-validation` and `--cache-remarks` accept `=false`. It wins over the environment and the user config. The MCP tools do the same.
+- `candidates` can have an `app_path`.
+
+### Changed
+
+- Host tools are shared only when every build setting has a plain value, every `xcodebuild` argument is on a list of safe ones, and every package manifest reads only named environment variables. All others are isolated, with the reason.
+- Before a shared build, super-build checks with git that the files of all remote packages are unchanged.
+- A project config cannot set the build settings that super-build needs for the cache.
+- `--timeout` is one limit for the complete command, not for each child process.
+- `--dry-run` writes nothing and starts no `xcodebuild`. It needs a known platform.
+- `xcode run` takes the platform and the `id=` from `--destination`. `--destination` with another platform than `--platform` or the config, or together with `--device`, is an error.
+- A scheme with more than one app is `ambiguous`, unless one target has the name of the scheme.
+- A command group without a known action ends with exit code 2.
+- `spm build` and `spm test` use the only package in `packages_dir` without `--package`.
+
+### Fixed
+
+- The cleanup checks a folder again after it moved it, and skips a folder that a build used in the meantime. It does not follow symbolic links in the trash and lock folders, and deletes shared host tools too when the disk is full.
+- `cache clean --dry-run` shows locked folders as skipped.
+- Folders of your own inside the managed cache folders are refused.
+- A second cancel of an MCP job, and the end of the MCP server, wait until the build stopped.
+- `xcode app-path` no longer makes a DerivedData folder that the cleanup cannot delete.
+
 ## [0.1.0] - 2026-12-15
 
 First version.

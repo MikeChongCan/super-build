@@ -62,7 +62,7 @@ var ErrorInfos = []ErrorInfo{
 	{CodeProjectNotFound, ExitUsage, "The repository, project or workspace does not exist.", []string{"super-build targets list"}},
 	{CodeSchemeNotFound, ExitUsage, "No project has this scheme.", []string{"super-build targets list"}},
 	{CodePackageNotFound, ExitUsage, "The SwiftPM package does not exist.", []string{"super-build targets list"}},
-	{CodePlatform, ExitUsage, "The scheme builds for a platform that super-build does not support.", []string{"super-build targets list"}},
+	{CodePlatform, ExitUsage, "The platform is not known, or super-build does not support it.", []string{"super-build targets list"}},
 	{CodeSimulatorNotFound, ExitUsage, "No simulator or device matches.", []string{"super-build targets list"}},
 	{CodeXcodeNotFound, ExitUsage, "No usable Xcode.", []string{"super-build doctor"}},
 	{CodePathHasSpace, ExitUsage, "A path has a space, and path mapping cannot work with spaces.", []string{"Move the worktree to a path without spaces, or set `prefix_mapping = false` for the scheme in .super-build.toml"}},
@@ -103,12 +103,13 @@ type Candidate struct {
 	Platform  string `json:"platform,omitempty"`
 	Package   string `json:"package,omitempty"`
 	Device    string `json:"device,omitempty" jsonschema:"Identifier of an iPhone or iPad"`
+	AppPath   string `json:"app_path,omitempty" jsonschema:"Path of an .app that the scheme builds"`
 }
 
 // Flags returns the command-line flags that select the candidate.
 func (c Candidate) Flags() []string {
 	var out []string
-	for _, f := range [][2]string{{"--scheme", c.Scheme}, {"--project", c.Project}, {"--workspace", c.Workspace}, {"--platform", c.Platform}, {"--package", c.Package}, {"--device", c.Device}} {
+	for _, f := range [][2]string{{"--scheme", c.Scheme}, {"--project", c.Project}, {"--workspace", c.Workspace}, {"--platform", c.Platform}, {"--package", c.Package}, {"--device", c.Device}, {"--app-path", c.AppPath}} {
 		if f[1] != "" {
 			out = append(out, f[0], f[1])
 		}

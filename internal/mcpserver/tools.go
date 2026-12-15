@@ -26,15 +26,15 @@ type targetInput struct {
 	Arch                 string `json:"arch,omitempty" jsonschema:"macOS architecture. Default: the architecture of this Mac"`
 	Destination          string `json:"destination,omitempty" jsonschema:"Complete -destination argument for xcodebuild"`
 	Device               string `json:"device,omitempty" jsonschema:"Name or UDID of the simulator, iPhone or iPad"`
-	SkipMacroValidation  bool   `json:"skip_macro_validation,omitempty" jsonschema:"Build Swift macros without approval in Xcode. Ask the user first"`
-	SkipPluginValidation bool   `json:"skip_plugin_validation,omitempty" jsonschema:"Run package plugins without approval in Xcode. Ask the user first"`
+	SkipMacroValidation  *bool  `json:"skip_macro_validation,omitempty" jsonschema:"Build Swift macros without approval in Xcode. Ask the user first. Default: the user config"`
+	SkipPluginValidation *bool  `json:"skip_plugin_validation,omitempty" jsonschema:"Run package plugins without approval in Xcode. Ask the user first. Default: the user config"`
 }
 
 type xcodeInput struct {
 	repoInput
 	targetInput
 	DryRun       bool     `json:"dry_run,omitempty" jsonschema:"Return the xcodebuild command and change nothing"`
-	CacheRemarks bool     `json:"cache_remarks,omitempty" jsonschema:"Write one cache hit or miss per task to the raw log"`
+	CacheRemarks *bool    `json:"cache_remarks,omitempty" jsonschema:"Write one cache hit or miss per task to the raw log"`
 	ExtraArgs    []string `json:"extra_args,omitempty" jsonschema:"More arguments for xcodebuild"`
 	TimeoutSec   int      `json:"timeout_sec,omitempty" jsonschema:"Stop after this many seconds. Default: no limit"`
 }
@@ -137,6 +137,13 @@ func (a *args) bool(flag string, v bool) {
 	}
 }
 
+// state passes true and false on. Only a missing value adds nothing.
+func (a *args) state(flag string, v *bool) {
+	if v != nil {
+		a.str(flag, strconv.FormatBool(*v))
+	}
+}
+
 func (a *args) list(flag string, values []string) {
 	for _, v := range values {
 		*a = append(*a, flag+"="+v)
@@ -165,15 +172,15 @@ func (in targetInput) add(a *args) {
 	a.str("--arch", in.Arch)
 	a.str("--destination", in.Destination)
 	a.str("--device", in.Device)
-	a.bool("--skip-macro-validation", in.SkipMacroValidation)
-	a.bool("--skip-plugin-validation", in.SkipPluginValidation)
+	a.state("--skip-macro-validation", in.SkipMacroValidation)
+	a.state("--skip-plugin-validation", in.SkipPluginValidation)
 }
 
 func (in xcodeInput) add(a *args) {
 	in.repoInput.add(a)
 	in.targetInput.add(a)
 	a.num("--timeout", in.TimeoutSec)
-	a.bool("--cache-remarks", in.CacheRemarks)
+	a.state("--cache-remarks", in.CacheRemarks)
 	a.bool("--dry-run", in.DryRun)
 }
 

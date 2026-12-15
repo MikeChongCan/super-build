@@ -28,8 +28,7 @@ type packageGraph struct {
 	Unproven string `json:"unproven,omitempty"`
 	// Identity covers the exact source of every remote package.
 	Identity string `json:"identity,omitempty"`
-	// EnvNames are strings in remote manifests that can be names of environment variables. A
-	// manifest can read the environment and change the package.
+	// EnvNames are the environment variables that the remote manifests read.
 	EnvNames []string `json:"env_names,omitempty"`
 }
 
@@ -41,6 +40,9 @@ type packageRecord struct {
 }
 
 const recordFile = "super-build-packages.json"
+
+// graphRules changes when readGraph decides in another way, so old records are not used.
+const graphRules = "2"
 
 func readRecord(derivedData string) (packageRecord, bool) {
 	var r packageRecord
@@ -144,7 +146,7 @@ func fingerprint(t Target, sel Selection, derivedData string, getenv func(string
 		add(path, string(data))
 		return data
 	}
-	add(sel.DeveloperDir, sel.Build, t.Scheme)
+	add(graphRules, sel.DeveloperDir, sel.Build, t.Scheme)
 	if t.Workspace {
 		addFile(filepath.Join(t.Path, "contents.xcworkspacedata"))
 	}
@@ -157,14 +159,16 @@ func fingerprint(t Target, sel Selection, derivedData string, getenv func(string
 	addFile(resolvedPath(t.Container))
 	addFile(statePath(derivedData))
 	if state, err := readState(derivedData); err == nil {
-		var texts [][]byte
 		for _, dir := range state.local() {
 			for _, m := range manifests(dir) {
-				texts = append(texts, addFile(m))
+				names, unknown := manifestInputs(string(addFile(m)))
+				if unknown != "" {
+					return ""
+				}
+				for _, name := range names {
+					add(name, getenv(name))
+				}
 			}
-		}
-		for _, name := range envNames(texts) {
-			add(name, getenv(name))
 		}
 	}
 	return hex.EncodeToString(h.Sum(nil))
@@ -176,18 +180,49 @@ func manifests(dir string) []string {
 	return files
 }
 
-var stringLiteral = regexp.MustCompile(`"([A-Za-z_][A-Za-z0-9_]*)"`)
+var (
+	envRead = regexp.MustCompile(`\b(?:Context|ProcessInfo\.processInfo)\.environment\["([A-Za-z_][A-Za-z0-9_]*)"\]`)
+	// envFunc is the helper in the manifest of swift-syntax, which is below most macro packages.
+	envFunc = regexp.MustCompile(`\bfunc (\w+)\(_ (\w+): String\) -> Bool \{\s*(?:return )?ProcessInfo\.processInfo\.environment\[(\w+)\] != nil\s*\}`)
+	// macRead finds every other way in which a manifest can read the state of the Mac.
+	macRead = regexp.MustCompile(`environment|getenv|FileManager|contentsOf|\bProcess\s*[.(]|\bimport\b.*\b(?:Darwin|Glibc)\b`)
+)
 
-// envNames returns every string literal that can be the name of an environment variable.
-func envNames(texts [][]byte) []string {
-	var out []string
-	for _, text := range texts {
-		for _, m := range stringLiteral.FindAllSubmatch(text, -1) {
-			out = append(out, string(m[1]))
+// manifestInputs returns the environment variables that a manifest reads. unknown is the first
+// text that can read something else from the Mac; then the list proves nothing.
+func manifestInputs(text string) (names []string, unknown string) {
+	// Remove comment lines. A line that can end a block comment or a string, or that has a string
+	// interpolation, can have code, so it stays.
+	lines := strings.Split(text, "\n")
+	lines = slices.DeleteFunc(lines, func(l string) bool {
+		return strings.HasPrefix(strings.TrimSpace(l), "//") && !strings.Contains(l, "*/") && !strings.Contains(l, `"""`) && !strings.Contains(l, `\(`)
+	})
+	text = strings.Join(lines, "\n")
+
+	for _, m := range envFunc.FindAllStringSubmatch(text, -1) {
+		if m[2] != m[3] {
+			return nil, m[1]
+		}
+		text = strings.ReplaceAll(text, m[0], "")
+		call := regexp.MustCompile(`\b` + m[1] + `\("([A-Za-z_][A-Za-z0-9_]*)"\)`)
+		for _, c := range call.FindAllStringSubmatch(text, -1) {
+			names = append(names, c[1])
+		}
+		text = call.ReplaceAllString(text, "")
+		if regexp.MustCompile(`\b` + m[1] + `\b`).MatchString(text) {
+			return nil, m[1]
 		}
 	}
-	slices.Sort(out)
-	return slices.Compact(out)
+	for _, m := range envRead.FindAllStringSubmatch(text, -1) {
+		names = append(names, m[1])
+	}
+	text = envRead.ReplaceAllString(text, "")
+	text = strings.ReplaceAll(text, ".append(contentsOf:", "") // adds to an array, reads no file
+	if unknown = macRead.FindString(text); unknown != "" {
+		return nil, unknown
+	}
+	slices.Sort(names)
+	return slices.Compact(names), ""
 }
 
 func unproven(format string, args ...any) packageGraph {
@@ -215,7 +250,8 @@ func readGraph(ctx context.Context, t Target, derivedData string, dump dumpPacka
 	}
 
 	var identity []string
-	var remoteTexts [][]byte
+	var names []string
+	var remoteText strings.Builder
 	pins := map[string]string{}
 	for _, d := range state.Object.Dependencies {
 		ref := d.PackageRef
@@ -236,7 +272,12 @@ func readGraph(ctx context.Context, t Target, derivedData string, dump dumpPacka
 				if err != nil {
 					return unproven("%v", err)
 				}
-				remoteTexts = append(remoteTexts, text)
+				read, unknown := manifestInputs(string(text))
+				if unknown != "" {
+					return unproven("the manifest of the package %s can read more than named environment variables: %s", ref.Identity, unknown)
+				}
+				names = append(names, read...)
+				remoteText.Write(text)
 			}
 		default:
 			return unproven("the package %s has the unsupported source %s/%s", ref.Identity, ref.Kind, d.State.Name)
@@ -252,11 +293,6 @@ func readGraph(ctx context.Context, t Target, derivedData string, dump dumpPacka
 	}
 
 	// A local package with the name of a dependency of a remote package replaces that dependency.
-	names := envNames(remoteTexts)
-	var remoteText strings.Builder
-	for _, text := range remoteTexts {
-		remoteText.Write(text)
-	}
 	locals := state.local()
 	for _, d := range state.Object.Dependencies {
 		if d.PackageRef.Kind == "fileSystem" && strings.Contains(strings.ToLower(remoteText.String()), strings.ToLower(d.PackageRef.Identity)) {
@@ -271,9 +307,63 @@ func readGraph(ctx context.Context, t Target, derivedData string, dump dumpPacka
 	for _, p := range projectsOf(t.Container) {
 		identity = append(identity, projectTraits(p)...)
 	}
+	slices.Sort(names)
 	slices.Sort(identity)
 	sum := sha256.Sum256([]byte(strings.Join(slices.Compact(identity), "\n")))
-	return packageGraph{Identity: hex.EncodeToString(sum[:]), EnvNames: names}
+	return packageGraph{Identity: hex.EncodeToString(sum[:]), EnvNames: slices.Compact(names)}
+}
+
+// verifyCheckouts compares the files of every remote package with its pinned revision. The compiler
+// reads these files, and anybody can change them after the packages were resolved. It returns the
+// reason why the checkouts cannot be used for shared host tools.
+func verifyCheckouts(ctx context.Context, derivedData string, env []string) string {
+	state, err := readState(derivedData)
+	if err != nil {
+		return fmt.Sprintf("workspace-state.json cannot be read: %v", err)
+	}
+	// A git hook that starts a build sets GIT_DIR, and git would then look at another repository.
+	env = slices.DeleteFunc(slices.Clone(env), func(v string) bool { return strings.HasPrefix(v, "GIT_") })
+	reasons := make([]string, len(state.Object.Dependencies))
+	var wg sync.WaitGroup
+	slots := make(chan struct{}, runtime.NumCPU())
+	for i, d := range state.Object.Dependencies {
+		if d.PackageRef.Kind == "fileSystem" {
+			continue
+		}
+		wg.Go(func() {
+			slots <- struct{}{}
+			defer func() { <-slots }()
+			cmd := exec.CommandContext(ctx, "git", "--no-optional-locks", "-c", "core.fsmonitor=false",
+				"-C", filepath.Join(derivedData, "SourcePackages", "checkouts", d.Subpath),
+				"status", "--porcelain=v2", "--branch", "--untracked-files=all")
+			cmd.Env = env
+			out, err := cmd.Output()
+			if err != nil {
+				reasons[i] = fmt.Sprintf("git cannot read the checkout of the package %s", d.PackageRef.Identity)
+				return
+			}
+			head := ""
+			for line := range strings.Lines(string(out)) {
+				if !strings.HasPrefix(line, "# ") {
+					reasons[i] = fmt.Sprintf("the checkout of the package %s has changed files", d.PackageRef.Identity)
+					return
+				}
+				if v, ok := strings.CutPrefix(line, "# branch.oid "); ok {
+					head = strings.TrimSpace(v)
+				}
+			}
+			if head != d.State.CheckoutState.Revision {
+				reasons[i] = fmt.Sprintf("the checkout of the package %s is not at its pinned revision", d.PackageRef.Identity)
+			}
+		})
+	}
+	wg.Wait()
+	for _, r := range reasons {
+		if r != "" {
+			return r
+		}
+	}
+	return ""
 }
 
 // checkPins makes sure that Package.resolved has the same revisions as the checkouts. The build

@@ -175,8 +175,7 @@ func TestFingerprint(t *testing.T) {
 func inputs() hostToolInputs {
 	return hostToolInputs{
 		sel: Selection{Build: "27C47"}, platform: "macos", configuration: "Debug",
-		getenv:       func(string) string { return "" },
-		knownSetting: func(name string) bool { return name == "OTHER_SWIFT_FLAGS" },
+		getenv: func(string) string { return "" },
 	}
 }
 
@@ -197,14 +196,27 @@ func TestBlockedBy(t *testing.T) {
 		"xcconfig variable": {func(in *hostToolInputs) {
 			in.getenv = func(n string) string { return map[string]string{"XCODE_XCCONFIG_FILE": "x"}[n] }
 		}, "XCODE_XCCONFIG_FILE"},
-		"xcconfig argument":    {extra("-xcconfig", "x"), "-xcconfig"},
-		"package path":         {extra("-clonedSourcePackagesDirPath", "x"), "-clonedSourcePackagesDirPath"},
-		"linker argument":      {extra("ALTERNATE_LINKER_PATH=x"), "ALTERNATE_LINKER_PATH"},
-		"search path setting":  {settings(map[string]string{"SWIFT_INCLUDE_PATHS": "x"}), "SWIFT_INCLUDE_PATHS"},
-		"known worktree path":  {settings(map[string]string{"OTHER_SWIFT_FLAGS": "-I{{worktree}}"}), "OTHER_SWIFT_FLAGS"},
-		"private path":         {settings(map[string]string{"MY_PROJECT_PRIVATE_ROOT": "{{worktree}}"}), ""},
-		"private path is used": {settings(map[string]string{"MY_PROJECT_PRIVATE_ROOT": "{{worktree}}", "OTHER_SWIFT_FLAGS": "-I$(MY_PROJECT_PRIVATE_ROOT)"}), "MY_PROJECT_PRIVATE_ROOT"},
-		"same value":           {settings(map[string]string{"OTHER_SWIFT_FLAGS": "-DX"}), ""},
+		"xcconfig argument":     {extra("-xcconfig", "x"), "-xcconfig"},
+		"package path":          {extra("-clonedSourcePackagesDirPath", "x"), "-clonedSourcePackagesDirPath"},
+		"resolved file only":    {extra("-onlyUsePackageVersionsFromResolvedFile"), "-onlyUsePackageVersionsFromResolvedFile"},
+		"unknown flag":          {extra("-enableAddressSanitizer", "YES"), "-enableAddressSanitizer"},
+		"second action":         {extra("clean"), "clean"},
+		"flag as a value":       {extra("-jobs", "-xcconfig"), "-jobs"},
+		"missing value":         {extra("-resultBundlePath"), "-resultBundlePath"},
+		"harmless flags":        {extra("-quiet", "-jobs", "4", "-resultBundlePath", "/tmp/r.xcresult", "-parallelizeTargets", "-hideShellScriptEnvironment", "-only-testing:A/B", "-parallel-testing-enabled", "NO"), ""},
+		"plain argument":        {extra("SWIFT_VERSION=6", "GCC_OPTIMIZATION_LEVEL[arch=arm64]=0"), ""},
+		"argument with a path":  {extra("OTHER_CFLAGS[arch=arm64]=-I/x"), "OTHER_CFLAGS"},
+		"argument with a macro": {extra("OTHER_CFLAGS=$(X)"), "OTHER_CFLAGS"},
+		"response file":         {extra("OTHER_SWIFT_FLAGS=@flags"), "OTHER_SWIFT_FLAGS"},
+		"linker argument":       {extra("ALTERNATE_LINKER_PATH=x"), "ALTERNATE_LINKER_PATH"},
+		"own argument":          {extra("SWIFT_ENABLE_PREFIX_MAPPING=NO"), "SWIFT_ENABLE_PREFIX_MAPPING"},
+		"search path setting":   {settings(map[string]string{"SWIFT_INCLUDE_PATHS": "x"}), "SWIFT_INCLUDE_PATHS"},
+		"conditional setting":   {settings(map[string]string{"SWIFT_INCLUDE_PATHS[sdk=macosx*]": "x"}), "SWIFT_INCLUDE_PATHS"},
+		"worktree path":         {settings(map[string]string{"MY_PROJECT_PRIVATE_ROOT": "{{worktree}}"}), "$(SUPER_BUILD_WORKTREE)"},
+		"other template":        {settings(map[string]string{"MY_PROJECT_PRIVATE_ROOT": "{{derived_data}}"}), "MY_PROJECT_PRIVATE_ROOT"},
+		"absolute path":         {settings(map[string]string{"HEADER_SEARCH_PATHS": "/opt/include"}), "HEADER_SEARCH_PATHS"},
+		"other setting":         {settings(map[string]string{"MY_FLAGS": "$(OTHER)"}), "MY_FLAGS"},
+		"plain setting":         {settings(map[string]string{"OTHER_SWIFT_FLAGS": "-DX"}), ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			in := inputs()
@@ -230,10 +242,11 @@ func TestHostToolsKey(t *testing.T) {
 		"platform":      func(in *hostToolInputs, _ *packageGraph) { in.platform = config.PlatformIOSSimulator },
 		"configuration": func(in *hostToolInputs, _ *packageGraph) { in.configuration = "Release" },
 		"setting":       func(in *hostToolInputs, _ *packageGraph) { in.scheme.BuildSettings = map[string]string{"A": "1"} },
-		"argument":      func(in *hostToolInputs, _ *packageGraph) { in.extraArgs = []string{"A=1"} },
+		"argument":      func(in *hostToolInputs, _ *packageGraph) { in.extraArgs = []string{"A=2"} },
 		"variable": func(in *hostToolInputs, _ *packageGraph) {
 			in.getenv = func(n string) string { return map[string]string{"FLAG": "1"}[n] }
 		},
+		"destination": func(in *hostToolInputs, _ *packageGraph) { in.destination = "platform=macOS,arch=x86_64" },
 		"toolchain": func(in *hostToolInputs, _ *packageGraph) {
 			in.getenv = func(n string) string { return map[string]string{"TOOLCHAINS": "swift"}[n] }
 		},
@@ -251,19 +264,70 @@ func TestHostToolsKey(t *testing.T) {
 	if in.key(g) != base {
 		t.Error("an unrelated variable changed the key")
 	}
+	in = inputs()
+	in.extraArgs = []string{"-quiet", "-jobs", "4"}
+	if in.key(g) != base {
+		t.Error("an argument that changes no compile result changed the key")
+	}
+	keyOf := func(destination string) string {
+		in := inputs()
+		in.destination = destination
+		return in.key(g)
+	}
+	if keyOf("platform=iOS Simulator,id=A") != keyOf("platform=iOS Simulator, name=iPhone 17,OS=26.0") {
+		t.Error("another device of the same platform changed the key")
+	}
 }
 
-func TestKnownSetting(t *testing.T) {
-	dir := t.TempDir()
-	sel := Selection{DeveloperDir: filepath.Join(dir, "Contents", "Developer")}
-	known := knownSettingIn(sel)
-	if !known("MY_PROJECT_PRIVATE_ROOT") {
-		t.Error("without the build system every name counts as known")
+// A manifest can change the package in ways that the key does not see.
+func TestManifestsThatReadTheMac(t *testing.T) {
+	for name, text := range map[string]string{
+		"variable name":   `let k = "FLAG"; let v = Context.environment[k]`,
+		"environment map": `let env = ProcessInfo.processInfo.environment; env["FLAG"]`,
+		"getenv":          `getenv("FLAG")`,
+		"file check":      `FileManager.default.fileExists(atPath: "x")`,
+		"file content":    `try String(contentsOfFile: "x")`,
+		"process":         `let p = Process()`,
+		"C library":       "import Darwin\n",
+		"C library 2":     "import  Glibc\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newGraphFixture(t)
+			write(t, filepath.Join(f.dd, "SourcePackages", "checkouts", "remote", "Package@swift-6.swift"), text)
+			if g := f.read(); !strings.Contains(g.Unproven, "remote") || g.Identity != "" {
+				t.Errorf("remote package: %+v", g)
+			}
+			f = newGraphFixture(t)
+			write(t, filepath.Join(f.local.location, "Package.swift"), text)
+			if got := fingerprint(f.target, Selection{Build: "1"}, f.dd, func(string) string { return "" }); got != "" {
+				t.Errorf("local package: fingerprint %q", got)
+			}
+		})
 	}
-	write(t, filepath.Join(dir, "Contents", "SharedFrameworks", "SwiftBuild.framework", "spec"), "x SWIFT_ACTIVE_COMPILATION_CONDITIONS y OTHER_LONG_SETTING_NAME2 z")
-	for name, want := range map[string]bool{"SHORT": true, "SWIFT_ACTIVE_COMPILATION_CONDITIONS": true, "MY_PROJECT_PRIVATE_ROOT": false, "OTHER_LONG_SETTING_NAME": false} {
-		if got := known(name); got != want {
-			t.Errorf("known(%s) = %v", name, got)
+	f := newGraphFixture(t)
+	write(t, filepath.Join(f.dd, "SourcePackages", "checkouts", "remote", "Package.swift"),
+		"import Foundation\nlet a = Context.environment[\"A\"] ?? \"B\"; let c = ProcessInfo.processInfo.environment[\"C\"]")
+	if g := f.read(); g.Unproven != "" || strings.Join(g.EnvNames, " ") != "A C" {
+		t.Errorf("exact form: %+v", g)
+	}
+}
+
+func TestManifestInputs(t *testing.T) {
+	const helper = "func has(_ name: String) -> Bool {\n  return ProcessInfo.processInfo.environment[name] != nil\n}\n"
+	for name, tc := range map[string]struct{ text, names, unknown string }{
+		"swift-syntax":            {helper + `var a: Bool { has("B") }; var c: Bool { has("A") }`, "A B", ""},
+		"helper with a variable":  {helper + `has("A"); has(x)`, "", "has"},
+		"helper as a value":       {helper + `["A"].filter(has)`, "", "has"},
+		"helper with another key": {strings.Replace(helper, "[name]", "[other]", 1), "", "has"},
+		"comment":                 {"  // the CI environment\n/// getenv", "", ""},
+		"comment ends":            {"/*\n// */ getenv(x)", "", "getenv"},
+		"comment after code":      {`let url = "https://x"; getenv(x)`, "", "getenv"},
+		"array":                   {"a.append(contentsOf: [1])", "", ""},
+		"array from a file":       {"a.append(contentsOf: try String(contentsOf: x))", "", "contentsOf"},
+	} {
+		names, unknown := manifestInputs(tc.text)
+		if strings.Join(names, " ") != tc.names || unknown != tc.unknown {
+			t.Errorf("%s: %q, unknown %q", name, names, unknown)
 		}
 	}
 }

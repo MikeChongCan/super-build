@@ -29,7 +29,7 @@ done < <(env)
 export SUPER_BUILD_CACHE_ROOT=$work/cache XDG_CONFIG_HOME=$work/config
 # The examples are part of this repository, so their macros are trusted here.
 export SUPER_BUILD_SKIP_MACRO_VALIDATION=true
-# The cleanup before a build looks at the free disk space of this machine. Only step 5 tests cleanup.
+# The cleanup before a build looks at the free disk space of this machine. Only step 6 tests cleanup.
 export SUPER_BUILD_AUTOCLEAN=false
 
 sb=$work/super-build
@@ -55,16 +55,18 @@ report() {
     "hit rate $(printf %.0f "$(field "$2" cache.hit_rate_pct)") %, host tools $(field "$2" host_tools.state)"
 }
 
-# repo EXAMPLE: a git repository with the example and two worktrees, both in a folder named "app".
+# repo EXAMPLE TREE...: a git repository with the example and its worktrees, all in a folder named "app".
 repo() {
-  local dir=$work/$1
-  mkdir -p "$dir/main" "$dir/a" "$dir/b"
+  local dir=$work/$1 tree
+  mkdir -p "$dir/main"
   cp -R "$src/examples/$1/." "$dir/main"
   git -C "$dir/main" init -q
   git -C "$dir/main" add -A
   git -C "$dir/main" -c user.name=e2e -c user.email=e2e@example.com -c commit.gpgsign=false commit -qm example
-  git -C "$dir/main" worktree add -q --detach "$dir/a/app"
-  git -C "$dir/main" worktree add -q --detach "$dir/b/app"
+  for tree in "${@:2}"; do
+    mkdir -p "$dir/$tree"
+    git -C "$dir/main" worktree add -q --detach "$dir/$tree/app"
+  done
 }
 
 app_value() { "$(field "$1" paths.products_dir)/$2.app/Contents/MacOS/$2" --print; }
@@ -72,7 +74,7 @@ app_value() { "$(field "$1" paths.products_dir)/$2.app/Contents/MacOS/$2" --prin
 echo "$(sysctl -n machdep.cpu.brand_string), $(sysctl -n hw.ncpu) cores, $(xcodebuild -version | paste -sd' ' -)"
 
 echo "1. A second worktree takes its build from the cache"
-repo RemoteMacroApp
+repo RemoteMacroApp a b c d
 remote=$work/RemoteMacroApp
 run "$work/ra.json" "$remote/a/app" xcode build
 report "worktree A, empty cache" "$work/ra.json"
@@ -90,9 +92,31 @@ for tree in a b; do
   [ -z "$(git -C "$remote/$tree/app" status --porcelain)" ] || fail "a build changed files in worktree $tree"
 done
 pass "no build changed a file in the worktrees"
+run "$work/rw.json" "$remote/b/app" xcode build
+echo "  worktree B, second build: $(field "$work/rw.json" timing.duration_ms) ms, of which $(field "$work/rw.json" timing.phases_ms.checkouts) ms check the package checkouts"
 
-echo "2. Different local macros do not mix"
-repo LocalMacroApp
+echo "2. A plain build setting and the worktree path in Info.plist keep the hit rate"
+for tree in c d; do
+  cat >"$remote/$tree/app/.super-build.toml" <<'T'
+version = 1
+
+[schemes.RemoteMacroApp.build_settings]
+MY_APP_CHANNEL = "beta"
+T
+  sed -i '' "s|GENERATE_INFOPLIST_FILE = YES;|&INFOPLIST_KEY_NSHumanReadableCopyright = \"\$(SUPER_BUILD_WORKTREE) \$(MY_APP_CHANNEL)\";|" \
+    "$remote/$tree/app/RemoteMacroApp.xcodeproj/project.pbxproj"
+  run "$work/r$tree.json" "$remote/$tree/app" xcode build
+  report "worktree $tree" "$work/r$tree.json"
+  [ "$(field "$work/r$tree.json" host_tools.state)" = shared ] || fail "host tools are not shared: $(field "$work/r$tree.json" host_tools.reason)"
+  plist=$(field "$work/r$tree.json" paths.products_dir)/RemoteMacroApp.app/Contents/Info.plist
+  [ "$(field "$plist" NSHumanReadableCopyright)" = "$remote/$tree/app beta" ] || fail "Info.plist has: $(field "$plist" NSHumanReadableCopyright)"
+done
+[ "$(field "$work/rd.json" cache.hit_rate_pct | cut -d. -f1)" -ge 95 ] || fail "the hit rate in worktree d is below 95 %"
+[ "$(field "$work/rc.json" host_tools.dir)" != "$(field "$work/ra.json" host_tools.dir)" ] || fail "the build setting is not part of the key"
+pass "hit rate 95 % or more, each Info.plist has the path of its own worktree"
+
+echo "3. Different local macros do not mix"
+repo LocalMacroApp a b
 local=$work/LocalMacroApp
 pids=()
 for tree in a b; do
@@ -111,13 +135,13 @@ for tree in a b; do
 done
 pass "each app has the macro of its own worktree, host tools isolated"
 
-echo "3. Worktrees with the same folder name have their own DerivedData"
+echo "4. Worktrees with the same folder name have their own DerivedData"
 dd_a=$(field "$work/ra.json" paths.derived_data)
 dd_b=$(field "$work/rb.json" paths.derived_data)
 [ "$dd_a" != "$dd_b" ] || fail "both worktrees use $dd_a"
 pass "$(basename "$dd_a") and $(basename "$dd_b")"
 
-echo "4. #filePath"
+echo "5. #filePath"
 if (cd "$remote/a/app" && "$sb" xcode test >"$work/mapped.json" 2>"$work/mapped.log"); then
   fail "the #filePath test passed with prefix mapping; update the documentation"
 fi
@@ -134,7 +158,7 @@ run "$work/unmapped.json" "$remote/a/app" xcode test || fail "the #filePath test
 [ "$(field "$work/unmapped.json" summary.tests_passed)" -ge 1 ] || fail "no test ran"
 pass "with prefix_mapping = false the test passes"
 
-echo "5. cache clean deletes only folders that super-build created"
+echo "6. cache clean deletes only folders that super-build created"
 mkdir -p "$work/cache/dd/not-ours"
 echo keep >"$work/cache/dd/not-ours/file"
 for dir in "$work/cache/dd/not-ours" "$dd_a" "$dd_b"; do

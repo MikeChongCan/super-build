@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"syscall"
 	"time"
@@ -31,6 +32,7 @@ const (
 	HostTools   Kind = "host-tools"
 	Logs        Kind = "logs"
 	trash       Kind = "trash"
+	locks       Kind = "locks"
 )
 
 // markerFile shows that super-build created a folder. Its modification time is the last use.
@@ -58,6 +60,16 @@ func Open(s config.Settings) (*Store, error) {
 	for kind, p := range map[Kind]string{DerivedData: s.DerivedData, CAS: s.CASPath, HostTools: s.HostToolsRoot} {
 		if p != "" {
 			st.userPaths[kind] = p
+		}
+	}
+	// Cleanup owns everything in these folders, so a folder of the user must not be there.
+	for _, managed := range []Kind{DerivedData, CAS, HostTools, Logs, trash, locks} {
+		dir := paths.AbsReal(filepath.Join(st.Root, string(managed)))
+		for kind, p := range st.userPaths {
+			if paths.IsSameOrAncestor(dir, paths.AbsReal(p)) {
+				return nil, model.Errorf(model.CodeCacheLayout, "the %s folder %s is inside %s, which super-build manages", kind, p, dir).
+					Steps("Set it to a folder outside " + st.Root + ", or unset it to use the managed folder")
+			}
 		}
 	}
 	kinds := []Kind{DerivedData, CAS, HostTools}
@@ -95,7 +107,7 @@ func (s *Store) lockFile(k Kind, name string) string {
 		sum := sha256.Sum256([]byte(s.Path(k, name)))
 		id = "path-" + hex.EncodeToString(sum[:8])
 	}
-	return filepath.Join(s.Root, "locks", id+".lock")
+	return filepath.Join(s.Root, string(locks), id+".lock")
 }
 
 // Lock takes an exclusive lock on one unit.
@@ -110,7 +122,7 @@ func (s *Store) LockShared(k Kind, name string, wait time.Duration) (*Lock, erro
 
 // LockMachine takes an exclusive lock for work that must run only once on this Mac.
 func (s *Store) LockMachine(name, what string, wait time.Duration) (*Lock, error) {
-	return acquire(filepath.Join(s.Root, "locks", name+".lock"), what, true, wait)
+	return acquire(filepath.Join(s.Root, string(locks), name+".lock"), what, true, wait)
 }
 
 // Ensure creates the folder of a unit when it does not exist, and records its use. The caller
@@ -141,10 +153,11 @@ func (s *Store) Ensure(k Kind, name, worktree string) (string, error) {
 // create makes the folder and its marker in one atomic step, so a folder without a marker is
 // always a folder that somebody else made.
 func (s *Store) create(path string, m marker) error {
-	for _, dir := range []string{filepath.Dir(path), filepath.Join(s.Root, string(trash))} {
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			return err
-		}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	if err := s.makeTrash(); err != nil {
+		return err
 	}
 	tmp := s.trashPath(newPrefix)
 	if err := os.Mkdir(tmp, 0o755); err != nil {
@@ -173,6 +186,21 @@ const (
 	newPrefix     = "new-"
 	deletedPrefix = "deleted-"
 )
+
+// trashName matches only the names that trashPath makes.
+var trashName = regexp.MustCompile(`^(` + newPrefix + `|` + deletedPrefix + `)[A-Z2-7]{12}$`)
+
+// makeTrash creates the trash folder. A symlink there would move data out of the root.
+func (s *Store) makeTrash() error {
+	dir := filepath.Join(s.Root, string(trash))
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	if info, err := os.Lstat(dir); err != nil || !info.IsDir() {
+		return model.Errorf(model.CodeCacheLayout, "%s is not a real folder", dir).Steps("mv " + dir + " " + dir + ".old")
+	}
+	return nil
+}
 
 func (s *Store) trashPath(prefix string) string {
 	return filepath.Join(s.Root, string(trash), prefix+rand.Text()[:12])
@@ -217,8 +245,12 @@ func (s *Store) inspect(k Kind, name string) (unit, error) {
 	if json.Unmarshal(data, &m) != nil || m.Tool != "super-build" {
 		return u, nil
 	}
-	// A folder in the trash has the marker of the place where it was.
-	if k != trash && (m.Kind != k || m.Name != name) {
+	if k == trash { // the marker is the one of the place where the folder was
+		known := m.Kind == DerivedData || m.Kind == CAS || m.Kind == HostTools || m.Kind == Logs
+		if !known || m.Name == "" || !trashName.MatchString(name) {
+			return u, nil
+		}
+	} else if m.Kind != k || m.Name != name {
 		return u, nil
 	}
 	u.owned, u.worktree, u.lastUsed = true, m.Worktree, minfo.ModTime()

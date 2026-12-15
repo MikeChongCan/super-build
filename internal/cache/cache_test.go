@@ -264,14 +264,13 @@ func TestRemoveRefusals(t *testing.T) {
 		}
 	})
 
-	t.Run("managed folder that contains a user path", func(t *testing.T) {
-		root := filepath.Join(paths.AbsReal(t.TempDir()), "cache")
-		s := newStore(t, func(c *config.Settings) {
-			c.CacheRoot = root
-			c.CASPath = filepath.Join(root, "logs", "a", "cas")
-		})
-		u := makeUnit(t, s, Logs, "a", "", 0)
-		mustRefuse(t, s, u, nil, refuseUserPath, u.path)
+	t.Run("used after the inspection", func(t *testing.T) {
+		s := newStore(t, nil)
+		u := makeUnit(t, s, DerivedData, "a", "", time.Hour)
+		if _, err := s.Ensure(DerivedData, "a", ""); err != nil { // a build that started and ended
+			t.Fatal(err)
+		}
+		mustRefuse(t, s, u, nil, refuseRecentlyUsed, u.path)
 	})
 
 	t.Run("log file", func(t *testing.T) {
@@ -306,6 +305,166 @@ func TestOpenRejectsNestedFolders(t *testing.T) {
 	var e *model.Error
 	if !errors.As(err, &e) || e.Code != model.CodeCacheLayout {
 		t.Errorf("err = %v", err)
+	}
+}
+
+func TestOpenRejectsUserPathsInManagedFolders(t *testing.T) {
+	dir := paths.AbsReal(t.TempDir())
+	root, elsewhere := filepath.Join(dir, "cache"), filepath.Join(dir, "elsewhere")
+	write(t, filepath.Join(elsewhere, "x"), "")
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(elsewhere, filepath.Join(root, "logs")); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{"cache/cas/mine", "cache/dd/mine", "cache/trash", "cache/locks/x", "elsewhere/mine", "cache/host-tools"} {
+		p = filepath.Join(dir, p)
+		for name, settings := range map[string]config.Settings{"dd": {DerivedData: p}, "cas": {CASPath: p}, "host tools": {HostToolsRoot: p}} {
+			settings.CacheRoot = root
+			var e *model.Error
+			if _, err := Open(settings); !errors.As(err, &e) || e.Code != model.CodeCacheLayout {
+				t.Errorf("%s at %s: %v", name, p, err)
+			}
+		}
+	}
+	if _, err := Open(config.Settings{CacheRoot: root, CASPath: filepath.Join(root, "my-cas")}); err != nil {
+		t.Errorf("a folder of its own in the cache root: %v", err)
+	}
+}
+
+// Something replaces the folder after the last check and before the rename.
+func TestDiscardChecksWhatItMoved(t *testing.T) {
+	for name, replace := range map[string]func(t *testing.T, s *Store, path string){
+		"other folder": func(t *testing.T, s *Store, path string) { write(t, filepath.Join(path, "file"), "x") },
+		"other folder with a marker": func(t *testing.T, s *Store, path string) {
+			makeUnit(t, s, DerivedData, "a", "", 0)
+		},
+		"symlink": func(t *testing.T, s *Store, path string) {
+			if err := os.Symlink(path+"-old", path); err != nil {
+				t.Fatal(err)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newStore(t, nil)
+			u := makeUnit(t, s, DerivedData, "a", "", 0)
+			if err := os.Rename(u.path, u.path+"-old"); err != nil {
+				t.Fatal(err)
+			}
+			replace(t, s, u.path)
+			if err := s.discard(u); !errors.Is(err, refuseReplaced) {
+				t.Errorf("discard = %v, want %s", err, refuseReplaced)
+			}
+			if !exists(u.path) || !exists(filepath.Join(u.path+"-old", "data", "file")) {
+				t.Error("the replacement was deleted or stays in the trash")
+			}
+		})
+	}
+	t.Run("marker is gone", func(t *testing.T) {
+		s := newStore(t, nil)
+		u := makeUnit(t, s, DerivedData, "a", "", 0)
+		if err := os.Remove(filepath.Join(u.path, markerFile)); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.discard(u); !errors.Is(err, refuseReplaced) || !exists(filepath.Join(u.path, "data", "file")) {
+			t.Errorf("discard = %v", err)
+		}
+	})
+	t.Run("trash is a symlink", func(t *testing.T) {
+		s := newStore(t, nil)
+		u := makeUnit(t, s, DerivedData, "a", "", 0)
+		elsewhere := filepath.Join(filepath.Dir(s.Root), "elsewhere")
+		if err := os.Rename(filepath.Join(s.Root, "trash"), elsewhere); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(elsewhere, filepath.Join(s.Root, "trash")); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.remove(u, nil); err == nil || !exists(u.path) {
+			t.Errorf("remove = %v", err)
+		}
+		if _, err := s.Ensure(DerivedData, "b", ""); err == nil {
+			t.Error("Ensure works through a trash folder that is a symlink")
+		}
+	})
+}
+
+func TestTrashRecovery(t *testing.T) {
+	s := newStore(t, nil)
+	const good = `{"tool":"super-build","kind":"dd","name":"a"}`
+	old := time.Now().Add(-48 * time.Hour)
+	for name, marker := range map[string]string{
+		"deleted-ABCDEFGHIJ23":  good,
+		"new-ABCDEFGHIJ23":      good,
+		"deleted-ABCDEFGHIJK":   good, // too short
+		"deleted-klmnopqrst23":  good,
+		"deleted-ABCDEFGHIJ23x": good,
+		"notes":                 good,
+		"deleted-AAAAAAAAAAAA":  `{"tool":"super-build"}`,
+		"deleted-BBBBBBBBBBBB":  `{"tool":"super-build","kind":"photos","name":"a"}`,
+		"deleted-CCCCCCCCCCCC":  `{"tool":"super-build","kind":"dd"}`,
+	} {
+		path := filepath.Join(s.Root, "trash", name, markerFile)
+		write(t, path, marker)
+		_ = os.Chtimes(path, old, old)
+	}
+	if _, err := s.Prune(PruneOptions{Force: true}); err != nil {
+		t.Fatal(err)
+	}
+	left, _ := os.ReadDir(filepath.Join(s.Root, "trash"))
+	if len(left) != 7 || exists(filepath.Join(s.Root, "trash", "deleted-ABCDEFGHIJ23")) || exists(filepath.Join(s.Root, "trash", "new-ABCDEFGHIJ23")) {
+		t.Errorf("left: %v", left)
+	}
+}
+
+func TestPruneStampDoesNotFollowLinks(t *testing.T) {
+	s := newStore(t, nil)
+	makeUnit(t, s, DerivedData, "a", "", 0)
+	mine := filepath.Join(filepath.Dir(s.Root), "mine")
+	write(t, mine, "important")
+	for _, p := range []string{"last-prune", "locks/last-prune"} {
+		p = filepath.Join(s.Root, p)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(mine, p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	before, _ := os.Stat(mine)
+	if _, err := s.Prune(PruneOptions{Now: time.Now().Add(24 * time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	after, _ := os.Stat(mine)
+	if data, _ := os.ReadFile(mine); string(data) != "important" || !after.ModTime().Equal(before.ModTime()) {
+		t.Errorf("the target of the link changed: %q", data)
+	}
+}
+
+func TestPruneLowDiskDeletesHostTools(t *testing.T) {
+	s := newStore(t, nil)
+	tools := makeUnit(t, s, HostTools, "a", "", 5*time.Hour)
+	_, err := s.Prune(PruneOptions{Limits: config.Limits{MinFreeGB: 40}, Free: func(string) int64 { return 1 }})
+	if err != nil || exists(tools.path) {
+		t.Errorf("host tools stay on a full disk: %v", err)
+	}
+}
+
+func TestDryRunReportsLockedFolders(t *testing.T) {
+	s := newStore(t, nil)
+	c := makeUnit(t, s, CAS, CASName, "", 0)
+	l := makeUnit(t, s, Logs, "a", "", 30*24*time.Hour)
+	for _, u := range []unit{c, l} {
+		lock, err := s.LockShared(u.kind, u.name, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer lock.Release()
+	}
+	rep, err := s.Prune(PruneOptions{DryRun: true, Limits: config.Limits{MinFreeGB: 40, MaxIdleDays: 14}, Free: func(string) int64 { return 1 }})
+	if err != nil || len(rep.Actions) != 0 || len(rep.Skipped) != 2 || rep.Skipped[0].Reason != string(refuseLocked) || rep.Skipped[0].HolderPID == 0 {
+		t.Errorf("%+v, %v", rep, err)
 	}
 }
 

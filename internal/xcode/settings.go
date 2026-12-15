@@ -50,6 +50,7 @@ func yesNo(b bool) string {
 // buildSettings returns the NAME=VALUE arguments for xcodebuild.
 func buildSettings(p settingsParams) []string {
 	out := []string{
+		config.WorktreeSetting + "=" + p.worktree,
 		"COMPILATION_CACHE_ENABLE_CACHING=YES",
 		"SWIFT_ENABLE_COMPILE_CACHE=YES",
 		"CLANG_ENABLE_COMPILE_CACHE=YES",
@@ -202,6 +203,16 @@ func platformOf(destination string) string {
 			return config.PlatformIOSSimulator
 		case "iOS":
 			return config.PlatformIOSDevice
+		}
+	}
+	return ""
+}
+
+// deviceOf reads the device id from a -destination argument.
+func deviceOf(destination string) string {
+	for _, part := range strings.Split(destination, ",") {
+		if id, ok := strings.CutPrefix(strings.TrimSpace(part), "id="); ok {
+			return id
 		}
 	}
 	return ""

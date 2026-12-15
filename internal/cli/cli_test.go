@@ -126,6 +126,8 @@ func TestInvalidCommands(t *testing.T) {
 		{"bogus"}, {"xcode", "build", "--bogus"}, {"xcode", "build", "Release"}, {"version", "--format", "xml", "--json"},
 		{"xcode", "build", "--timeout", "soon"}, {"cache", "clean", "--min-free-gb", "-1"}, {"app", "stop"},
 		{"xcode", "run", "--env", "NAME"}, {"xcode", "build", "--platform", "tvos"}, {"spm", "test", "--target", "X"},
+		{"xcode"}, {"xcode", "biuld"}, {"xcode", "biuld", "--scheme", "App"}, {"spm"}, {"app", "--json"}, {"cache", "purge"}, {"targets"},
+		{"xcode", "build", "--skip-macro-validation=maybe"},
 	} {
 		if r := result(t, args...); r.ErrorCode != model.CodeUsage || r.ExitCode != model.ExitUsage {
 			t.Errorf("%v: %+v", args, r)
@@ -134,6 +136,42 @@ func TestInvalidCommands(t *testing.T) {
 	write(t, config.ProjectFile, "version = 1\n[trust]\nskip_macro_validation = true")
 	if r := result(t, "xcode", "build"); r.ErrorCode != model.CodeConfig {
 		t.Errorf("%+v", r)
+	}
+}
+
+func TestCommandGroups(t *testing.T) {
+	for _, group := range []string{"xcode", "spm", "app", "cache", "targets"} {
+		if code, out, _ := execute(false, group, "--help"); code != 0 || !strings.Contains(out, "Available Commands") {
+			t.Errorf("%s --help: exit %d, %q", group, code, out)
+		}
+	}
+	if r := result(t, "xcode", "biuld"); !strings.Contains(r.Message, `"biuld"`) || !strings.Contains(r.Message, "build-for-testing") {
+		t.Errorf("message: %s", r.Message)
+	}
+}
+
+// An explicit false wins over the environment and the user config.
+func TestFlagsWithThreeStates(t *testing.T) {
+	newRepo(t, "App")
+	command := func(flags ...string) string {
+		r := result(t, append([]string{"xcode", "build", "--platform", "macos", "--dry-run"}, flags...)...)
+		if r.DryRun == nil {
+			t.Fatalf("%+v", r)
+		}
+		return strings.Join(r.DryRun.Command, " ")
+	}
+	for _, tc := range []struct{ flag, variable, arg string }{
+		{"--skip-macro-validation", "SUPER_BUILD_SKIP_MACRO_VALIDATION", "-skipMacroValidation"},
+		{"--skip-plugin-validation", "SUPER_BUILD_SKIP_PLUGIN_VALIDATION", "-skipPackagePluginValidation"},
+		{"--cache-remarks", "SUPER_BUILD_CACHE_REMARKS", "COMPILATION_CACHE_ENABLE_DIAGNOSTIC_REMARKS=YES"},
+	} {
+		if strings.Contains(command(), tc.arg) || !strings.Contains(command(tc.flag), tc.arg) {
+			t.Errorf("%s: default or true is wrong", tc.flag)
+		}
+		t.Setenv(tc.variable, "true")
+		if !strings.Contains(command(), tc.arg) || strings.Contains(command(tc.flag+"=false"), tc.arg) {
+			t.Errorf("%s=false does not win over %s", tc.flag, tc.variable)
+		}
 	}
 }
 
@@ -159,6 +197,11 @@ func TestRetry(t *testing.T) {
 	want := `super-build xcode test --json --scheme New --project B.xcodeproj -- --scheme 'it'\''s'`
 	if got := a.retry([]string{"--scheme", "New", "--project", "B.xcodeproj"}); got != want {
 		t.Errorf("got  %s\nwant %s", got, want)
+	}
+	// `xcode app-path` has no --app-path, so the next step starts the app.
+	a.args = []string{"xcode", "app-path", "--scheme", "App"}
+	if got := a.retry([]string{"--app-path", "/x/One.app"}); got != "super-build xcode run --scheme App --app-path /x/One.app" {
+		t.Errorf("app path: %s", got)
 	}
 }
 

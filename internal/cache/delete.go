@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 
+	"golang.org/x/sys/unix"
+
 	"github.com/MikeChongCan/super-build/internal/model"
 	"github.com/MikeChongCan/super-build/internal/paths"
 )
@@ -22,6 +24,8 @@ const (
 	refuseSymlink     refusal = "symlink"
 	refuseReplaced    refusal = "replaced"
 	refuseNotOwned    refusal = "not_owned"
+
+	refuseRecentlyUsed refusal = "recently_used"
 )
 
 func (r refusal) Error() string { return "not deleted: " + string(r) }
@@ -75,6 +79,8 @@ func (s *Store) remove(u unit, file *logFile) error {
 		return refuseReplaced
 	case !now.owned:
 		return refuseNotOwned
+	case file == nil && !now.lastUsed.Equal(u.lastUsed):
+		return refuseRecentlyUsed
 	}
 
 	if file != nil {
@@ -96,14 +102,30 @@ func (s *Store) remove(u unit, file *logFile) error {
 	if u.kind == trash {
 		return emptyTrash(u.path)
 	}
-	if err := os.MkdirAll(filepath.Join(s.Root, string(trash)), 0o755); err != nil {
+	return s.discard(u)
+}
+
+// discard moves the folder u into the trash and empties it. The caller holds the lock and checked
+// u, but a program that ignores our locks can replace the folder before the rename. So discard
+// checks what it moved, and puts a wrong folder back.
+func (s *Store) discard(u unit) error {
+	if err := s.makeTrash(); err != nil {
 		return err
 	}
 	moved := s.trashPath(deletedPrefix)
 	if err := os.Rename(u.path, moved); err != nil {
 		return fmt.Errorf("move %s to the trash: %w", u.path, err)
 	}
-	return emptyTrash(moved)
+	info, err := os.Lstat(moved)
+	if err == nil && info.IsDir() && idOf(info) == u.id {
+		if now, err := s.inspect(trash, filepath.Base(moved)); err == nil && now.owned {
+			return emptyTrash(moved)
+		}
+	}
+	if err := unix.RenamexNp(moved, u.path, unix.RENAME_EXCL); err != nil {
+		return fmt.Errorf("%w; it is now at %s: %w", refuseReplaced, moved, err)
+	}
+	return refuseReplaced
 }
 
 // emptyTrash deletes a folder in the trash. The marker goes last: when the process is killed, the

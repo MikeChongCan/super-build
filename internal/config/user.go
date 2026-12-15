@@ -64,17 +64,6 @@ type Settings struct {
 	TailLines      int
 }
 
-// UserPaths returns the folders that the user picked.
-func (s Settings) UserPaths() []string {
-	var out []string
-	for _, p := range []string{s.DerivedData, s.CASPath, s.HostToolsRoot} {
-		if p != "" {
-			out = append(out, p)
-		}
-	}
-	return out
-}
-
 // EnvInfo describes one environment variable for `super-build schema`.
 type EnvInfo struct {
 	Name        string `json:"name"`

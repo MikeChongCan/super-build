@@ -8,7 +8,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os/exec"
+	"slices"
 	"sync"
 	"syscall"
 	"time"
@@ -73,8 +75,9 @@ func (j *managedJob) snapshot() JobSnapshot {
 }
 
 type JobManager struct {
-	mu   sync.Mutex
-	jobs map[string]*managedJob
+	mu     sync.Mutex
+	jobs   map[string]*managedJob
+	closed bool // the server stops, so no new job may start
 }
 
 func NewJobManager() *JobManager {
@@ -91,6 +94,11 @@ func newJobID() string {
 
 // Start runs execPath with argv in its own process group.
 func (jm *JobManager) Start(tool, execPath string, argv []string, env []string) (JobSnapshot, error) {
+	jm.mu.Lock() // until the job is in the list, so CancelAll sees every child
+	defer jm.mu.Unlock()
+	if jm.closed {
+		return JobSnapshot{}, errors.New("the MCP server is closing")
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cmd := exec.Command(execPath, argv...)
 	if len(env) > 0 {
@@ -117,9 +125,7 @@ func (jm *JobManager) Start(tool, execPath string, argv []string, env []string) 
 		done:      make(chan struct{}),
 	}
 
-	jm.mu.Lock()
 	jm.jobs[job.id] = job
-	jm.mu.Unlock()
 
 	go func() {
 		defer close(job.done)
@@ -189,6 +195,18 @@ func (jm *JobManager) Status(jobID string) (JobSnapshot, bool) {
 	return job.snapshot(), true
 }
 
+// stop cancels a job and waits until its child ended. For a job that ended it does nothing.
+func (j *managedJob) stop() {
+	j.mu.Lock()
+	if j.state == JobRunning {
+		j.state = JobCancelled
+	}
+	j.mu.Unlock()
+	j.cancel()
+	<-j.done
+}
+
+// Cancel stops a job. Every call waits for the child, also when another call cancelled the job.
 func (jm *JobManager) Cancel(jobID string) (JobSnapshot, bool) {
 	jm.mu.Lock()
 	job, ok := jm.jobs[jobID]
@@ -196,47 +214,21 @@ func (jm *JobManager) Cancel(jobID string) (JobSnapshot, bool) {
 	if !ok {
 		return JobSnapshot{}, false
 	}
-	job.mu.Lock()
-	if job.state == JobRunning {
-		job.state = JobCancelled
-		cancelFn := job.cancel
-		job.mu.Unlock()
-		if cancelFn != nil {
-			cancelFn()
-		}
-		<-job.done
-	} else {
-		job.mu.Unlock()
-	}
+	job.stop()
 	return job.snapshot(), true
 }
 
+// CancelAll stops all jobs and waits for them. No job can start after it.
 func (jm *JobManager) CancelAll() {
 	jm.mu.Lock()
-	jobs := make([]*managedJob, 0, len(jm.jobs))
-	for _, j := range jm.jobs {
-		jobs = append(jobs, j)
-	}
+	jm.closed = true
+	jobs := slices.Collect(maps.Values(jm.jobs))
 	jm.mu.Unlock()
-
-	var waitList []*managedJob
+	var wg sync.WaitGroup
 	for _, job := range jobs {
-		job.mu.Lock()
-		if job.state == JobRunning {
-			job.state = JobCancelled
-			cancelFn := job.cancel
-			job.mu.Unlock()
-			if cancelFn != nil {
-				cancelFn()
-			}
-			waitList = append(waitList, job)
-		} else {
-			job.mu.Unlock()
-		}
+		wg.Go(job.stop)
 	}
-	for _, job := range waitList {
-		<-job.done
-	}
+	wg.Wait()
 }
 
 // parseChildResult reads the JSON document of the child. A child without one crashed or was killed.

@@ -50,9 +50,9 @@ type RunRequest struct {
 	Device        string
 	OnlyTesting   []string
 	SkipTesting   []string
-	CacheRemarks  bool
-	TrustMacros   bool
-	TrustPlugins  bool
+	CacheRemarks  *bool // nil: from the settings
+	TrustMacros   *bool
+	TrustPlugins  *bool
 	LogPath       string
 	DryRun        bool
 	ExtraArgs     []string
@@ -78,6 +78,9 @@ func (r RunRequest) validate() error {
 	}
 	if len(r.OnlyTesting)+len(r.SkipTesting) > 0 && !strings.Contains(r.Action, "test") {
 		return model.Errorf(model.CodeUsage, "--only-testing and --skip-testing work only with test actions")
+	}
+	if r.Destination != "" && r.Device != "" {
+		return model.Errorf(model.CodeUsage, "--destination and --device cannot be used together")
 	}
 	if r.LogSeconds < 0 || r.LogSeconds > maxLogSeconds {
 		return model.Errorf(model.CodeUsage, "--log-seconds must be from 0 to %d", maxLogSeconds)
@@ -106,6 +109,7 @@ type run struct {
 	unit        string
 	derivedData string
 	device      string
+	remarks     bool
 	cmd         command
 	childEnv    []string // environment of xcodebuild
 }
@@ -115,11 +119,45 @@ func Execute(ctx context.Context, env *Env, req RunRequest, progress io.Writer) 
 	start := time.Now()
 	r := &run{env: env, req: req, progress: progress, res: model.NewResult("xcode_" + strings.ReplaceAll(req.Action, "-", "_"))}
 	r.res.Timing = &model.TimingInfo{StartedAt: start.Format(time.RFC3339), PhasesMS: map[string]int64{}}
+	ctx, cancel := WithTimeLimit(ctx, "xcode "+req.Action, req.Timeout)
+	defer cancel()
 	if err := r.execute(ctx, start); err != nil {
 		r.res.Fail(err)
 	}
 	r.res.Timing.DurationMS = time.Since(start).Milliseconds()
 	return r.res
+}
+
+// WithTimeLimit returns a context for a complete command. One limit covers all child processes.
+// Zero means no limit.
+func WithTimeLimit(ctx context.Context, what string, limit time.Duration) (context.Context, context.CancelFunc) {
+	if limit == 0 {
+		return ctx, func() {}
+	}
+	return context.WithTimeoutCause(ctx, limit, model.Errorf(model.CodeTimeout, "%s was stopped after %s", what, limit))
+}
+
+// limitOr returns the timeout error when the time limit ended, else err.
+func limitOr(ctx context.Context, err error) error {
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return context.Cause(ctx)
+	}
+	return err
+}
+
+// ChildError describes a child process that did not end on its own.
+func ChildError(ctx context.Context, what string, res proc.RunResult, err error) error {
+	switch {
+	case res.TimedOut:
+		return limitOr(ctx, model.Errorf(model.CodeTimeout, "%s was stopped", what))
+	case res.Canceled:
+		e := model.Errorf(model.CodeCancelled, "%s was cancelled", what)
+		e.ExitCode = res.ExitCode
+		return e
+	case res.StartFailed:
+		return model.Errorf(model.CodeStartFailed, "%v", err)
+	}
+	return err
 }
 
 func (r *run) execute(ctx context.Context, start time.Time) error {
@@ -130,7 +168,7 @@ func (r *run) execute(ctx context.Context, start time.Time) error {
 		return err
 	}
 	if r.req.DryRun {
-		return r.dryRun()
+		return r.dryRun(ctx)
 	}
 	lock, err := r.env.Store.Lock(cache.DerivedData, r.unit, r.env.Settings.LockWait)
 	if err != nil {
@@ -138,6 +176,10 @@ func (r *run) execute(ctx context.Context, start time.Time) error {
 	}
 	defer lock.Release()
 	if r.req.Action == "app-path" {
+		// xcodebuild creates the folder when it is missing, but without our marker.
+		if _, err := r.env.Store.Ensure(cache.DerivedData, r.unit, r.env.RepoRoot); err != nil {
+			return err
+		}
 		return r.appPath(ctx)
 	}
 	return r.build(ctx, start)
@@ -156,8 +198,17 @@ func (r *run) prepare(ctx context.Context) (err error) {
 		r.res.Hints = append(r.res.Hints, fmt.Sprintf("Xcode %s is older than %d: the cache can have a low hit rate or no effect", r.sel.Version, MinXcodeMajor))
 	}
 	t := &r.target
-	if t.Platform == "" {
-		t.Platform = platformOf(req.Destination)
+	if req.Destination != "" {
+		if err := r.useDestination(); err != nil {
+			return err
+		}
+	}
+	if t.Platform == "" && req.DryRun {
+		e := model.Errorf(model.CodePlatform, "the platform is not known, and a dry run does not start xcodebuild to find it")
+		for _, p := range config.Platforms {
+			e.Candidates = append(e.Candidates, t.candidate(t.Scheme, p))
+		}
+		return e
 	}
 	if t.Platform == "" {
 		if t.Platform, err = DetectPlatform(ctx, env, r.sel, *t); err != nil {
@@ -174,12 +225,15 @@ func (r *run) prepare(ctx context.Context) (err error) {
 		}
 	}
 
-	r.device = req.Device
+	if req.Destination == "" {
+		r.device = req.Device
+	}
+	r.remarks = valueOr(req.CacheRemarks, s.CacheRemarks)
 	needsDevice := req.Action == "run" || req.Action == "test" || req.Action == "test-without-building"
 	if t.Platform == config.PlatformIOSSimulator && req.Destination == "" && (r.device != "" || needsDevice) {
 		sims, err := ListSimulators(ctx, r.sel.DeveloperDir)
 		if err != nil {
-			return err
+			return limitOr(ctx, err)
 		}
 		sim, err := SelectSimulator(sims, r.device)
 		if err != nil {
@@ -203,8 +257,8 @@ func (r *run) prepare(ctx context.Context) (err error) {
 	}
 	r.cmd = command{
 		sel: r.sel, target: *t, configuration: configuration, destination: destination, derivedData: r.derivedData,
-		trustMacros:  req.TrustMacros || s.SkipMacroValidation,
-		trustPlugins: req.TrustPlugins || s.SkipPluginValidation,
+		trustMacros:  valueOr(req.TrustMacros, s.SkipMacroValidation),
+		trustPlugins: valueOr(req.TrustPlugins, s.SkipPluginValidation),
 		onlyTesting:  req.OnlyTesting, skipTesting: req.SkipTesting, extra: req.ExtraArgs, action: req.Action,
 	}
 	r.useHostTools("")
@@ -223,6 +277,39 @@ func (r *run) prepare(ctx context.Context) (err error) {
 	return nil
 }
 
+// valueOr returns the flag, or the value of the settings when the flag was not given.
+func valueOr(flag *bool, setting bool) bool {
+	if flag != nil {
+		return *flag
+	}
+	return setting
+}
+
+// useDestination takes the platform from --destination, and for `run` also the device.
+func (r *run) useDestination() error {
+	t, destination := &r.target, r.req.Destination
+	platform := platformOf(destination)
+	if platform != "" && t.Platform != "" && platform != t.Platform {
+		return model.Errorf(model.CodeUsage, "--destination %q is for %s, but --platform or %s says %s", destination, platform, config.ProjectFile, t.Platform).
+			Steps("Pass --platform "+platform, "Or remove --destination")
+	}
+	if platform != "" {
+		t.Platform = platform
+	}
+	if r.req.Action != "run" {
+		return nil
+	}
+	if platform == "" {
+		return model.Errorf(model.CodeUsage, "xcode run cannot start an app on --destination %q", destination).
+			Steps("Pass --platform macos, ios-simulator or ios-device instead of --destination")
+	}
+	if r.device = deviceOf(destination); r.device == "" && platform != config.PlatformMacOS {
+		return model.Errorf(model.CodeUsage, "--destination %q has no id=, so xcode run does not know where to start the app", destination).
+			Steps("Pass --platform "+platform+" --device NAME instead of --destination", "super-build targets list")
+	}
+	return nil
+}
+
 // useHostTools writes the build settings. An empty key keeps host tools inside DerivedData.
 func (r *run) useHostTools(key string) {
 	s := r.env.Settings
@@ -230,7 +317,7 @@ func (r *run) useHostTools(key string) {
 		worktree: r.env.RepoRoot, derivedData: r.derivedData,
 		casPath: r.env.Store.Path(cache.CAS, cache.CASName), casLimitGB: s.Limits.CASLimitGB,
 		prefixMapping: r.target.Config.UsesPrefixMapping(),
-		cacheRemarks:  r.req.CacheRemarks || s.CacheRemarks,
+		cacheRemarks:  r.remarks,
 		project:       config.Expand(r.target.Config.BuildSettings, r.env.RepoRoot, r.derivedData),
 	}
 	if key != "" {
@@ -253,7 +340,7 @@ func (r *run) getenv(name string) string {
 func (r *run) inputs() hostToolInputs {
 	return hostToolInputs{
 		scheme: r.target.Config, sel: r.sel, platform: r.target.Platform, arch: r.req.Arch,
-		configuration: r.cmd.configuration, extraArgs: r.req.ExtraArgs, getenv: r.getenv, knownSetting: knownSettingIn(r.sel),
+		configuration: r.cmd.configuration, destination: r.req.Destination, extraArgs: r.req.ExtraArgs, getenv: r.getenv,
 	}
 }
 
@@ -270,11 +357,11 @@ func (r *run) graph(ctx context.Context, log io.Writer) (packageGraph, error) {
 	r.say("resolving Swift packages")
 	args := append(baseArgs(r.target, r.derivedData), "-resolvePackageDependencies")
 	res, err := proc.Run(ctx, proc.RunOptions{
-		Name: r.sel.Xcodebuild(), Args: args, Dir: r.env.RepoRoot, Env: r.childEnv, Stdout: log, Stderr: log, Timeout: r.req.Timeout,
+		Name: r.sel.Xcodebuild(), Args: args, Dir: r.env.RepoRoot, Env: r.childEnv, Stdout: log, Stderr: log,
 	})
 	r.res.Timing.PhasesMS["resolve"] = time.Since(start).Milliseconds()
 	if err != nil || res.TimedOut {
-		return packageGraph{}, r.childError("xcodebuild -resolvePackageDependencies", res, err)
+		return packageGraph{}, ChildError(ctx, "xcodebuild -resolvePackageDependencies", res, err)
 	}
 	if res.ExitCode != 0 {
 		// The build step resolves again and reports the exact error.
@@ -304,14 +391,20 @@ func (r *run) decideHostTools(ctx context.Context, log io.Writer) (model.HostToo
 	}
 	info, key := in.decide(g)
 	if key != "" {
+		start := time.Now()
+		reason := verifyCheckouts(ctx, r.derivedData, r.childEnv)
+		r.res.Timing.PhasesMS["checkouts"] = time.Since(start).Milliseconds()
+		if reason != "" {
+			return isolated(reason), "", nil
+		}
 		info.Dir = r.env.Store.Path(cache.HostTools, key)
 	}
 	return info, key, nil
 }
 
-func (r *run) dryRun() error {
+func (r *run) dryRun(ctx context.Context) error {
 	if r.req.builds() {
-		info, key, err := r.decideHostTools(context.Background(), io.Discard)
+		info, key, err := r.decideHostTools(ctx, io.Discard)
 		if err != nil {
 			return err
 		}
@@ -424,12 +517,12 @@ func (r *run) xcodebuild(ctx context.Context, logFile *os.File) error {
 	argv := r.cmd.argv()
 	parser := logparse.New(logparse.Options{
 		RepoRoot: r.env.RepoRoot, DerivedData: r.derivedData, TailLines: r.env.Settings.TailLines,
-		RemarksEnabled: r.req.CacheRemarks || r.env.Settings.CacheRemarks,
+		RemarksEnabled: r.remarks,
 	})
 	start := time.Now()
 	r.say("xcodebuild %s, scheme %s", r.cmd.action, r.target.Scheme)
 	res, runErr, logErr := logparse.Run(ctx, parser, logFile, proc.RunOptions{
-		Name: argv[0], Args: argv[1:], Dir: r.env.RepoRoot, Env: r.childEnv, Timeout: r.req.Timeout,
+		Name: argv[0], Args: argv[1:], Dir: r.env.RepoRoot, Env: r.childEnv,
 	})
 	r.res.Timing.PhasesMS["xcodebuild"] = time.Since(start).Milliseconds()
 	parser.ApplyToResult(r.res, res.ExitCode)
@@ -437,7 +530,7 @@ func (r *run) xcodebuild(ctx context.Context, logFile *os.File) error {
 	r.res.OK = res.ExitCode == 0
 
 	if runErr != nil || res.TimedOut {
-		return r.childError("xcodebuild "+r.req.Action, res, runErr)
+		return ChildError(ctx, "xcodebuild "+r.req.Action, res, runErr)
 	}
 	if res.ExitCode != 0 {
 		return r.buildError(parser)
@@ -446,26 +539,6 @@ func (r *run) xcodebuild(ctx context.Context, logFile *os.File) error {
 		return model.Errorf(model.CodeLogWriteFailed, "write the raw log: %v", logErr)
 	}
 	return nil
-}
-
-func startError(err error) error {
-	var start *proc.StartError
-	if errors.As(err, &start) {
-		return model.Errorf(model.CodeStartFailed, "%v", err)
-	}
-	return err
-}
-
-// childError describes a child that did not end on its own.
-func (r *run) childError(what string, res proc.RunResult, err error) error {
-	switch {
-	case res.TimedOut:
-		return model.Errorf(model.CodeTimeout, "%s was stopped after %s", what, r.req.Timeout)
-	case res.Canceled:
-		r.res.ExitCode = res.ExitCode
-		return model.Errorf(model.CodeCancelled, "%s was cancelled", what)
-	}
-	return startError(err)
 }
 
 // buildError describes a failed build or test. The exit code of xcodebuild is already in the result.
@@ -515,10 +588,10 @@ func (r *run) findApp(ctx context.Context) (string, error) {
 	argv := show.argv()
 	var stdout, stderr bytes.Buffer
 	res, err := proc.Run(ctx, proc.RunOptions{
-		Name: argv[0], Args: argv[1:], Dir: r.env.RepoRoot, Env: r.childEnv, Stdout: &stdout, Stderr: &stderr, Timeout: r.req.Timeout,
+		Name: argv[0], Args: argv[1:], Dir: r.env.RepoRoot, Env: r.childEnv, Stdout: &stdout, Stderr: &stderr,
 	})
 	if err != nil || res.TimedOut {
-		return "", r.childError("xcodebuild -showBuildSettings", res, err)
+		return "", ChildError(ctx, "xcodebuild -showBuildSettings", res, err)
 	}
 	if res.ExitCode != 0 {
 		return "", model.Errorf(model.CodeAppNotFound, "xcodebuild -showBuildSettings failed: %s", lastLines(stderr.String(), 5))
@@ -527,19 +600,26 @@ func (r *run) findApp(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	path := appOf(all, r.target.Scheme)
-	if path == "" {
+	apps := appsOf(all, r.target.Scheme)
+	switch {
+	case len(apps) == 0:
 		return "", model.Errorf(model.CodeAppNotFound, "the scheme %q builds no app", r.target.Scheme)
+	case len(apps) > 1:
+		e := model.Errorf(model.CodeAmbiguous, "the scheme %q builds %d apps", r.target.Scheme, len(apps))
+		for _, app := range apps {
+			e.Candidates = append(e.Candidates, model.Candidate{AppPath: app})
+		}
+		return "", e
 	}
+	path := apps[0]
 	if !exists(path) {
 		return "", model.Errorf(model.CodeAppNotFound, "the app is not built: %s", path)
 	}
 	return path, nil
 }
 
-// appOf returns the app of the target with the name of the scheme, else the first app.
-func appOf(all []targetSettings, scheme string) string {
-	first := ""
+// appsOf returns the app of the target with the name of the scheme, else all apps.
+func appsOf(all []targetSettings, scheme string) (apps []string) {
 	for _, t := range all {
 		dir, name := t.Settings["TARGET_BUILD_DIR"], t.Settings["FULL_PRODUCT_NAME"]
 		if dir == "" || !strings.HasSuffix(name, ".app") {
@@ -547,13 +627,13 @@ func appOf(all []targetSettings, scheme string) string {
 		}
 		path := filepath.Join(dir, name)
 		if t.Target == scheme {
-			return path
+			return []string{path}
 		}
-		if first == "" {
-			first = path
+		if !slices.Contains(apps, path) {
+			apps = append(apps, path)
 		}
 	}
-	return first
+	return apps
 }
 
 func (r *run) launch(ctx context.Context) error {
@@ -575,6 +655,10 @@ func (r *run) launch(ctx context.Context) error {
 		Args: r.req.RunArgs, Env: env, LogDurationSec: r.req.LogSeconds, LaunchTimeout: r.req.LaunchTimeout,
 		LogPredicate: r.req.LogPredicate, StopAfter: r.req.StopAfter, LogFilePath: r.res.Paths.RawLogPath,
 	})
+	r.res.Run = info
+	if err := limitOr(ctx, nil); err != nil {
+		return err // the launcher stops early, with or without an error
+	}
 	if err != nil {
 		var known *model.Error
 		if errors.As(err, &known) {
@@ -589,6 +673,5 @@ func (r *run) launch(ctx context.Context) error {
 		}
 		return e
 	}
-	r.res.Run = info
 	return nil
 }

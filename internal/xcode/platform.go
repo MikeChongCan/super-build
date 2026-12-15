@@ -130,8 +130,8 @@ func DetectPlatform(ctx context.Context, env *Env, sel Selection, t Target) (str
 		Name: sel.Xcodebuild(), Args: args, Dir: env.RepoRoot,
 		Env: EnvWithDeveloperDir(nil, sel.DeveloperDir), Stdout: &stdout, Stderr: &stderr,
 	})
-	if err != nil {
-		return "", startError(err)
+	if err != nil || res.TimedOut {
+		return "", ChildError(ctx, "xcodebuild -showBuildSettings", res, err)
 	}
 	if res.ExitCode != 0 {
 		e := model.Errorf(model.CodePlatform, "xcodebuild cannot read the build settings of the scheme %q: %s", t.Scheme, lastLines(stderr.String(), 5)).

@@ -2,9 +2,11 @@ package cli
 
 import (
 	"errors"
+	"strconv"
 	"strings"
 
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 
 	"github.com/MikeChongCan/super-build/internal/config"
 	"github.com/MikeChongCan/super-build/internal/device"
@@ -19,6 +21,31 @@ func targetFlags(cmd *cobra.Command, t *xcode.TargetRequest) {
 	f.StringVar(&t.Project, "project", "", ".xcodeproj path, relative to the repository root")
 	f.StringVar(&t.Workspace, "workspace", "", ".xcworkspace path, relative to the repository root")
 	f.StringVar(&t.Platform, "platform", "", strings.Join(config.Platforms, ", ")+" (default: from the config or the build settings)")
+}
+
+// optionalBool is a flag with three states. Without the flag the pointer stays nil, and then the
+// environment or the user config decides. --flag=false wins over both.
+type optionalBool struct{ value **bool }
+
+func (o optionalBool) Set(v string) error {
+	b, err := strconv.ParseBool(v)
+	if err == nil {
+		*o.value = &b
+	}
+	return err
+}
+
+func (o optionalBool) String() string {
+	if o.value == nil || *o.value == nil {
+		return ""
+	}
+	return strconv.FormatBool(**o.value)
+}
+
+func (optionalBool) Type() string { return "bool" }
+
+func triState(f *pflag.FlagSet, value **bool, name, usage string) {
+	f.VarPF(optionalBool{value}, name, "", usage).NoOptDefVal = "true"
 }
 
 func (a *app) xcodeCmd() *cobra.Command {
@@ -75,12 +102,12 @@ func (a *app) xcodeAction(action, short string) *cobra.Command {
 	f.StringVar(&req.Arch, "arch", "", "macOS architecture (default: the architecture of this Mac)")
 	f.StringVar(&req.Destination, "destination", "", "complete -destination argument for xcodebuild")
 	f.StringVar(&req.Device, "device", "", "name or UDID of the simulator, iPhone or iPad")
-	f.BoolVar(&req.TrustMacros, "skip-macro-validation", false, "build Swift macros without approval in Xcode; only for code that you trust")
-	f.BoolVar(&req.TrustPlugins, "skip-plugin-validation", false, "run package plugins without approval in Xcode; only for code that you trust")
+	triState(f, &req.TrustMacros, "skip-macro-validation", "build Swift macros without approval in Xcode; only for code that you trust (default: the user config)")
+	triState(f, &req.TrustPlugins, "skip-plugin-validation", "run package plugins without approval in Xcode; only for code that you trust (default: the user config)")
 	if action != "app-path" {
 		f.BoolVar(&req.DryRun, "dry-run", false, "print the xcodebuild command and the cleanup plan, and change nothing")
 		f.StringVar(&req.LogPath, "log", "", "path of the raw log (default: in the cache folder)")
-		f.BoolVar(&req.CacheRemarks, "cache-remarks", false, "write one cache hit or miss per task to the raw log")
+		triState(f, &req.CacheRemarks, "cache-remarks", "write one cache hit or miss per task to the raw log")
 	}
 	if strings.Contains(action, "test") {
 		f.StringArrayVar(&req.OnlyTesting, "only-testing", nil, "run only this test: Target/Class/method (repeatable)")

@@ -75,6 +75,12 @@ func TestFindPackage(t *testing.T) {
 	if r := run(env, RunRequest{Action: "build", Package: "One", PackagePath: "x"}); r.ErrorCode != model.CodeUsage {
 		t.Errorf("both flags: %+v", r)
 	}
+	if err := os.RemoveAll(filepath.Join(env.RepoRoot, "Packages", "One")); err != nil {
+		t.Fatal(err)
+	}
+	if r := run(env, RunRequest{Action: "build"}); !r.OK || r.Target.Package != "Two" {
+		t.Errorf("the only package in packages_dir: %+v", r)
+	}
 	write(t, filepath.Join(env.RepoRoot, "Package.swift"), "")
 	if r := run(env, RunRequest{Action: "build"}); !r.OK || r.Target.Package != "repo" {
 		t.Errorf("package in the root: %+v", r)

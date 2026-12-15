@@ -37,7 +37,7 @@ super-build xcode build --scheme App --configuration Release -- -quiet
 
 - `errors`, `failing_tests`, `warnings`: the first ones. `summary` has the totals and the number of omitted ones.
 - `cache.hit_rate_pct`: near 100 in a second worktree with the same source.
-- `host_tools.state`: `shared` is the fastest. `isolated` is correct but has a lower hit rate; `reason` says why. `unused`: no Swift packages.
+- `host_tools.state`: `shared` is the fastest. `isolated` is correct but has a lower hit rate; `reason` says why. For the worktree path, use `$(SUPER_BUILD_WORKTREE)` in Info.plist or target settings, not `{{worktree}}` in `build_settings`. `unused`: no Swift packages.
 
 ## Exit codes
 
@@ -51,6 +51,8 @@ super-build xcode build --scheme App --configuration Release -- -quiet
 
 - `macro_not_trusted`: Xcode wants approval for a macro or plugin. Ask the user before you use `--skip-macro-validation` or `--skip-plugin-validation`.
 - A test cannot open a file and the path starts with `/^wt`: the test uses `#filePath`. Set `prefix_mapping = false` for the scheme in `.super-build.toml`. The hit rate gets lower.
+- `xcode run` on a simulator or device: use `--device NAME`. `--destination` works only with `id=`.
+- `--dry-run` starts no xcodebuild, so it needs `--platform` when the config has none.
 - `path_has_space`: move the worktree to a path without spaces.
 - Low disk space: `super-build cache status`, then `super-build cache clean`.
 

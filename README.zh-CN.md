@@ -52,7 +52,7 @@ super-build xcode test
 | worktree A，空缓存 | 21.4 秒 | 0 / 332 |
 | worktree B，全新 DerivedData | 11.7 秒 | 332 / 332（100 %） |
 
-这是一个带一个远程宏包的小 app，两个 worktree 的源码相同，SwiftPM 已经下载过依赖包。时间每次不同：另一次运行中 B 用了 14.6 秒。你的项目会有不同的数字。
+这是一个带一个远程宏包的小 app，两个 worktree 的源码相同，SwiftPM 已经下载过依赖包。时间每次不同：另一次运行中 B 用了 16.4 秒。你的项目会有不同的数字。
 
 同一个脚本还证明：本地宏不同的两个 worktree 并行构建时各用各的宏；文件夹同名的 worktree 使用不同的 DerivedData；`cache clean` 不会删除不是 super-build 创建的文件夹。
 
@@ -60,7 +60,7 @@ super-build xcode test
 
 1. 所有 worktree 共用一个编译缓存，各有自己的 DerivedData。
 2. 在编译器看来，worktree 的路径是 `/^wt`，DerivedData 的路径是 `/^dd`。结果里显示真实路径。
-3. 只有全部宏和插件都来自锁定版本的远程包时，才在 worktree 之间共享它们的二进制。本地包里有宏或插件，或者有任何不确定的地方，就留在各自的 worktree 里。`host_tools.reason` 说明原因。
+3. 只有全部宏和插件都来自锁定版本的远程包、这些包的文件没有被改动、而且构建设置和参数都确认安全时，才在 worktree 之间共享它们的二进制。本地包里有宏或插件，或者有任何不确定的地方，就留在各自的 worktree 里。`host_tools.reason` 说明原因。
 4. 同一个 worktree 同时只能有一个构建，第二个等 3 秒后以退出码 75 结束。不同 worktree 可以并行。
 
 ## 限制
@@ -75,11 +75,13 @@ super-build xcode test
 
 `.super-build.toml` 放在仓库根目录：默认 scheme、Xcode 版本、平台、构建设置和 SwiftPM。例子见 [README.md](README.md#config)。
 
+`build_settings` 里请只写普通值。带路径、`$`、`@` 或 `{{worktree}}` 的值也能用，但宏和插件的二进制就不再共享。super-build 每次构建都会传入 `SUPER_BUILD_WORKTREE`（worktree 的路径）：在 `Info.plist` 或 target 的设置里写 `$(SUPER_BUILD_WORKTREE)`，共享不受影响。
+
 `~/.config/super-build/config.toml` 放你自己的磁盘上限（`[cache]`）和信任选项（`[trust]`）。项目配置不能设置这两项。优先级：命令行参数，`SUPER_BUILD_` 环境变量，用户配置，默认值。`super-build schema` 以 JSON 输出全部命令、参数、配置和错误码。
 
 ## 删除规则
 
-所有数据都在 `~/Library/Caches/super-build`，构建时会清理旧文件夹。先用 `super-build cache clean --dry-run` 查看计划。只有同时满足这些条件才会删除：在缓存目录里；由 super-build 创建并有标记文件；不是符号链接，而且仍是刚才检查的那个文件夹；没有构建在使用。你用环境变量指定的文件夹永远不会被删除，`~/Library/Developer` 也永远不会被修改。
+所有数据都在 `~/Library/Caches/super-build`，构建时会清理旧文件夹。先用 `super-build cache clean --dry-run` 查看计划。只有同时满足这些条件才会删除：在缓存目录里；由 super-build 创建并有标记文件；不是符号链接，而且仍是刚才检查的那个文件夹；没有构建在使用，检查之后也没有构建用过。你用环境变量指定的文件夹永远不会被删除，`~/Library/Developer` 也永远不会被修改。
 
 ## 致谢
 

@@ -53,7 +53,7 @@ type Scheme struct {
 	MissingHint     string            `toml:"missing_hint" json:"missing_hint,omitempty" jsonschema:"Command or text to show when the project file does not exist"`
 	PrefixMapping   *bool             `toml:"prefix_mapping" json:"prefix_mapping,omitempty" jsonschema:"Default true. False keeps #filePath real but lowers the hit rate"`
 	SharedHostTools *bool             `toml:"shared_host_tools" json:"shared_host_tools,omitempty" jsonschema:"Default true. False always links macros and plugins inside the worktree's own DerivedData"`
-	BuildSettings   map[string]string `toml:"build_settings" json:"build_settings,omitempty" jsonschema:"Build settings for xcodebuild. {{worktree}} and {{derived_data}} are replaced"`
+	BuildSettings   map[string]string `toml:"build_settings" json:"build_settings,omitempty" jsonschema:"Build settings for xcodebuild. A value with a path stops shared host tools. For the worktree path, use $(SUPER_BUILD_WORKTREE) in Info.plist or in the target settings"`
 	BuildEnv        map[string]string `toml:"build_env" json:"build_env,omitempty" jsonschema:"Environment of xcodebuild, also for tests (TEST_RUNNER_ prefix)"`
 	LaunchEnv       map[string]string `toml:"launch_env" json:"launch_env,omitempty" jsonschema:"Environment of the app that xcode run starts"`
 }
@@ -127,6 +127,35 @@ var (
 	envName     = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 )
 
+// WorktreeSetting is the build setting with the path of the worktree. Projects use it in
+// Info.plist and in target settings. Remote packages do not know it.
+const WorktreeSetting = "SUPER_BUILD_WORKTREE"
+
+// ownedSettings make the shared cache work and protect it. super-build sets all of them, and a
+// project config must not. A name that ends with _ covers all settings with this prefix.
+var ownedSettings = []string{
+	"COMPILATION_CACHE_", "SUPER_BUILD_",
+	"SWIFT_ENABLE_COMPILE_CACHE", "CLANG_ENABLE_COMPILE_CACHE",
+	"SWIFT_ENABLE_PREFIX_MAPPING", "CLANG_ENABLE_PREFIX_MAPPING",
+	"SWIFT_ENABLE_PROJECT_PREFIX_MAPPING", "CLANG_ENABLE_PROJECT_PREFIX_MAPPING",
+	"SWIFT_OTHER_PREFIX_MAPPINGS", "CLANG_OTHER_PREFIX_MAPPINGS",
+	"COMPILER_INDEX_STORE_ENABLE", "INDEX_ENABLE_DATA_STORE",
+}
+
+// SettingBase returns the name of a build setting without its conditions like [sdk=macosx*].
+func SettingBase(name string) string {
+	base, _, _ := strings.Cut(name, "[")
+	return base
+}
+
+// OwnsSetting reports whether only super-build may set a build setting.
+func OwnsSetting(name string) bool {
+	name = SettingBase(name)
+	return slices.ContainsFunc(ownedSettings, func(own string) bool {
+		return name == own || strings.HasSuffix(own, "_") && strings.HasPrefix(name, own)
+	})
+}
+
 func (p *Project) validate() error {
 	if p.Version != 1 {
 		return fmt.Errorf("version must be 1, found %d", p.Version)
@@ -162,6 +191,11 @@ func (p *Project) validate() error {
 				if !table.valid.MatchString(k) {
 					return fmt.Errorf("[schemes.%s.%s] %q is not a valid name", name, table.key, k)
 				}
+			}
+		}
+		for _, k := range slices.Sorted(maps.Keys(s.BuildSettings)) {
+			if OwnsSetting(k) {
+				return fmt.Errorf("[schemes.%s.build_settings] super-build sets %s itself", name, k)
 			}
 		}
 	}

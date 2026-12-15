@@ -72,10 +72,11 @@ Xcode asks for approval before it runs a new macro or plugin. super-build does n
 | Worktree A, empty cache | 21.4 s | 0 of 332 |
 | Worktree B, new DerivedData | 11.7 s | 332 of 332 (100 %) |
 
-The project is one small app with one remote macro package. The source in both worktrees was the same, and SwiftPM had downloaded the packages before. The times change between runs: B took 14.6 s in another run. Your project will have other numbers.
+The project is one small app with one remote macro package. The source in both worktrees was the same, and SwiftPM had downloaded the packages before. The times change between runs: B took 16.4 s in another run. Your project will have other numbers.
 
 The same script proves that:
 
+- a plain build setting in the config, and the path of the worktree in `Info.plist`, keep the hit rate at 95 % or more;
 - two worktrees with different local macros, built at the same time, each get their own macro;
 - two worktrees with the same folder name get different DerivedData;
 - `cache clean` keeps a folder that super-build did not create.
@@ -84,7 +85,7 @@ The same script proves that:
 
 1. **One compilation cache.** All worktrees write to the same cache folder. Each worktree has its own DerivedData.
 2. **Equal paths.** super-build maps the worktree to `/^wt` and DerivedData to `/^dd` in the eyes of the compiler. Results show your real paths. For `lldb`, use the command in `paths.lldb_source_map`.
-3. **Shared host tools.** A Swift macro is a small program, and its binary is part of the cache key. super-build links macros and plugins into a shared folder, so all worktrees use the same binary. It does this only when all of them come from pinned remote packages. When a local package has a macro or plugin, or when something is unknown, they stay in the worktree. That is correct but can have fewer hits. `host_tools.reason` in the result says why.
+3. **Shared host tools.** A Swift macro is a small program, and its binary is part of the cache key. super-build links macros and plugins into a shared folder, so all worktrees use the same binary. It does this only when all of them come from pinned remote packages, the files of these packages are unchanged, and every build setting and `xcodebuild` argument is known to be safe. When a local package has a macro or plugin, or when something is unknown, they stay in the worktree. That is correct but can have fewer hits. `host_tools.reason` in the result says why.
 4. **Locks.** Two builds in one worktree cannot run at the same time. The second one waits for 3 seconds and then stops with exit code 75. Different worktrees build in parallel.
 
 ## Limits
@@ -114,7 +115,7 @@ prefix_mapping = true
 shared_host_tools = true
 
 [schemes.App.build_settings]
-MY_PROJECT_ROOT = "{{worktree}}"
+MY_APP_CHANNEL = "beta"       # plain values only, see below
 
 [schemes.App.launch_env]
 APP_LOG_LEVEL = "debug"
@@ -123,6 +124,8 @@ APP_LOG_LEVEL = "debug"
 packages_dir = "Packages"
 default_timeout = "15m"
 ```
+
+A value in `build_settings` that has a path, `$`, `@` or `{{worktree}}` still works, but then the worktrees do not share host tools. super-build gives every build the setting `SUPER_BUILD_WORKTREE` with the path of the worktree. Use `$(SUPER_BUILD_WORKTREE)` in your `Info.plist` or in the settings of your target. This keeps the host tools shared. `build_settings` cannot change the settings that super-build needs for the cache, for example `COMPILATION_CACHE_CAS_PATH`.
 
 `~/.config/super-build/config.toml` has your own limits and trust choices. A project config cannot set them, so a project from a stranger cannot change the security or the disk limits of your Mac.
 
@@ -138,7 +141,7 @@ skip_macro_validation = false
 skip_plugin_validation = false
 ```
 
-Flags win over `SUPER_BUILD_` variables, then comes the user config, then the default. `super-build schema` prints every command, flag, variable, config key, error code and result field as JSON.
+Flags win over `SUPER_BUILD_` variables, then comes the user config, then the default. `--skip-macro-validation=false` also wins over a `true` in the variables or the user config. `super-build schema` prints every command, flag, variable, config key, error code and result field as JSON.
 
 ## What it deletes
 
@@ -149,9 +152,9 @@ super-build deletes a folder only when all of this is true:
 - the folder is inside the cache folder;
 - super-build created it and wrote its marker file;
 - it is a real folder, not a symbolic link, and it is still the same folder that was measured;
-- no build uses it.
+- no build uses it, and no build used it after it was measured.
 
-It never deletes a folder that you choose with a variable like `SUPER_BUILD_DERIVED_DATA`. It never changes `~/Library/Developer`.
+It never deletes a folder that you choose with a variable like `SUPER_BUILD_DERIVED_DATA`. Such a folder must not be inside the folders that super-build manages. It never changes `~/Library/Developer`.
 
 ## Credits
 

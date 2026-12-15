@@ -100,19 +100,7 @@ func (w *LogTeeWriter) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// RecordErr records a raw-log error (such as Close failure) if none was recorded yet.
-func (w *LogTeeWriter) RecordErr(err error) {
-	if err == nil {
-		return
-	}
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	if w.writeErr == nil {
-		w.writeErr = err
-	}
-}
-
-// Err returns the first raw-log write or close error observed, if any.
+// Err returns the first raw-log write error, if any.
 func (w *LogTeeWriter) Err() error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -204,7 +192,8 @@ func Run(ctx context.Context, opts RunOptions) (RunResult, error) {
 		timedOut = true
 		waitErr = terminate()
 	case <-ctx.Done():
-		canceled = true
+		timedOut = errors.Is(ctx.Err(), context.DeadlineExceeded)
+		canceled = !timedOut
 		waitErr = terminate()
 	}
 
@@ -383,32 +372,6 @@ func terminateChildAndWaitWith(
 			}
 		}
 	}
-}
-
-// KillProcessGroup sends SIGTERM to -pgid, waits up to grace for all processes
-// in the group to exit, escalates to SIGKILL, and waits until ESRCH.
-func KillProcessGroup(pgid int, grace time.Duration) error {
-	if pgid <= 0 {
-		return nil
-	}
-	if grace <= 0 {
-		grace = EffectiveDefaultKillGrace()
-	}
-	if err := unix.Kill(-pgid, unix.SIGTERM); err != nil && !errors.Is(err, unix.ESRCH) {
-		return err
-	}
-	deadline := time.Now().Add(grace)
-	for time.Now().Before(deadline) {
-		if processGroupGone(pgid) {
-			return nil
-		}
-		time.Sleep(groupPollInterval)
-	}
-	if err := unix.Kill(-pgid, unix.SIGKILL); err != nil && !errors.Is(err, unix.ESRCH) {
-		return err
-	}
-	waitForProcessGroupGone(pgid)
-	return nil
 }
 
 // TerminatePID sends SIGTERM to pid, waits up to grace, and escalates to SIGKILL.
