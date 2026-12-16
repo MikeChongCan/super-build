@@ -46,6 +46,7 @@ type Limits struct {
 type Settings struct {
 	CacheRoot      string
 	XcodeCacheRoot string
+	XcodeHostTools bool
 	// DerivedData, CASPath and HostToolsRoot are folders that the user picked. Empty means: inside
 	// CacheRoot. super-build never marks and never cleans them.
 	DerivedData   string
@@ -108,6 +109,7 @@ var EnvInfos = []EnvInfo{
 	{"SUPER_BUILD_XCODE_CACHE_ROOT", "Xcode DerivedData root for worktree and compilation caches", setPath(func(s *Settings) *string { return &s.XcodeCacheRoot })},
 	{"SUPER_BUILD_DERIVED_DATA", "DerivedData folder that you manage. Never cleaned", setPath(func(s *Settings) *string { return &s.DerivedData })},
 	{"SUPER_BUILD_CAS_PATH", "Compilation cache folder that you manage. Never cleaned", setPath(func(s *Settings) *string { return &s.CASPath })},
+	{"SUPER_BUILD_XCODE_HOST_TOOLS", "Manage new sk-host-tools.noindex entries under SUPER_BUILD_XCODE_CACHE_ROOT", setBool(func(s *Settings) *bool { return &s.XcodeHostTools })},
 	{"SUPER_BUILD_HOST_TOOLS_ROOT", "Shared host tools folder that you manage. Never cleaned", setPath(func(s *Settings) *string { return &s.HostToolsRoot })},
 	{"SUPER_BUILD_CAS_LIMIT_GB", "Overrides [cache] cas_limit_gb", setInt(func(s *Settings) *int { return &s.Limits.CASLimitGB })},
 	{"SUPER_BUILD_CAS_LIMIT_BYTES", "Exact Xcode cache limit in bytes. Overrides SUPER_BUILD_CAS_LIMIT_GB", func(s *Settings, v string) error {

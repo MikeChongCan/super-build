@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"syscall"
 	"time"
@@ -38,6 +39,8 @@ const (
 // markerFile shows that super-build created a folder. Its modification time is the last use.
 const markerFile = ".super-build-owner"
 
+const xcodeHostToolsDir = "sk-host-tools.noindex"
+
 type marker struct {
 	Tool     string `json:"tool"`
 	Kind     Kind   `json:"kind"`
@@ -49,8 +52,9 @@ type fileID struct{ dev, ino uint64 }
 
 // Store is the cache root: <root>/{dd,cas,host-tools,logs}/<name>, plus lock files and trash.
 type Store struct {
-	Root      string
-	xcodeRoot string
+	Root           string
+	xcodeRoot      string
+	xcodeHostTools bool
 	// userPaths replace the managed folder of a kind. They are never marked and never deleted.
 	userPaths map[Kind]string
 }
@@ -60,6 +64,7 @@ func Open(s config.Settings) (*Store, error) {
 	st := &Store{Root: s.CacheRoot, xcodeRoot: paths.AbsReal(s.XcodeCacheRoot), userPaths: map[Kind]string{}}
 	if st.xcodeRoot != "" {
 		st.Root = filepath.Join(st.xcodeRoot, ".super-build")
+		st.xcodeHostTools = s.XcodeHostTools && s.HostToolsRoot == ""
 		if info, err := os.Lstat(st.Root); err == nil && !info.IsDir() {
 			return nil, model.Errorf(model.CodeCacheLayout, "%s is not a real folder", st.Root).Steps("Choose a separate SUPER_BUILD_XCODE_CACHE_ROOT")
 		}
@@ -80,7 +85,8 @@ func Open(s config.Settings) (*Store, error) {
 				first := strings.Split(rel, string(filepath.Separator))[0]
 				// An inode match through a volume alias can give a relative
 				// path starting with "..". Reject it rather than guessing the unit.
-				if err != nil || first == ".." || xcodeDataName(first) || strings.EqualFold(first, "CompilationCache.noindex") || strings.EqualFold(first, ".super-build") {
+				hostOverlap := s.XcodeHostTools && strings.EqualFold(first, xcodeHostToolsDir) && !(kind == HostTools && strings.EqualFold(rel, xcodeHostToolsDir))
+				if err != nil || first == ".." || xcodeDataName(first) || strings.EqualFold(first, "CompilationCache.noindex") || strings.EqualFold(first, ".super-build") || hostOverlap {
 					return nil, model.Errorf(model.CodeCacheLayout, "the %s folder overlaps an Xcode cache unit", kind).Steps("Choose separate folders")
 				}
 			}
@@ -123,6 +129,10 @@ func (s *Store) base(k Kind) string {
 		switch k {
 		case DerivedData, CAS:
 			return s.xcodeRoot
+		case HostTools:
+			if s.xcodeHostTools {
+				return filepath.Join(s.xcodeRoot, xcodeHostToolsDir)
+			}
 		}
 	}
 	return filepath.Join(s.Root, string(k))
@@ -141,23 +151,68 @@ func (s *Store) Path(k Kind, name string) string {
 
 func (s *Store) lockFile(k Kind, name string) string {
 	id := string(k) + "-" + name
-	if s.userPaths[k] != "" || s.xcodeRoot != "" && (k == DerivedData || k == CAS) {
+	if s.userPaths[k] != "" || s.xcodeRoot != "" && (k == DerivedData || k == CAS || (s.xcodeHostTools && k == HostTools)) {
 		// Without case, because most Mac volumes ignore it. Two folders that differ only in case
 		// then share a lock, which is safe.
 		key := paths.AbsReal(s.Path(k, name))
 		if s.userPaths[k] == "" {
 			// The root may also be reached through a different volume alias.
 			key = filepath.Base(s.Path(k, name))
+			if k == HostTools {
+				key = filepath.Join(xcodeHostToolsDir, key)
+			}
 		}
-		sum := sha256.Sum256([]byte(strings.ToLower(key)))
-		id = "path-" + hex.EncodeToString(sum[:8])
+		return s.pathLock(key)
 	}
 	return filepath.Join(s.Root, string(locks), id+".lock")
 }
 
+func (s *Store) pathLock(key string) string {
+	sum := sha256.Sum256([]byte(strings.ToLower(key)))
+	return filepath.Join(s.Root, string(locks), "path-"+hex.EncodeToString(sum[:8])+".lock")
+}
+
+// Older clients use an explicit override and lock the full path. Check both
+// macOS data-volume spellings before deleting a managed unit.
+func (s *Store) legacyLocks(k Kind, name string) []string {
+	if k != HostTools || !s.xcodeHostTools {
+		return nil
+	}
+	path := strings.ToLower(s.Path(k, name))
+	out := []string{s.pathLock(path)}
+	const prefix = "/system/volumes/data"
+	if strings.HasPrefix(path, prefix+"/") {
+		out = append(out, s.pathLock(strings.TrimPrefix(path, prefix)))
+	} else if runtime.GOOS == "darwin" {
+		out = append(out, s.pathLock(prefix+path))
+	}
+	return out
+}
+
+func (s *Store) probeUnit(k Kind, name string) (bool, int) {
+	for _, path := range s.legacyLocks(k, name) {
+		if busy, pid := probe(path); busy {
+			return true, pid
+		}
+	}
+	return probe(s.lockFile(k, name))
+}
+
 // Lock takes an exclusive lock on one unit.
 func (s *Store) Lock(k Kind, name string, wait time.Duration) (*Lock, error) {
-	return acquire(s.lockFile(k, name), s.Path(k, name), true, wait)
+	lock, err := acquire(s.lockFile(k, name), s.Path(k, name), true, wait)
+	if err != nil {
+		return nil, err
+	}
+	for _, path := range s.legacyLocks(k, name) {
+		old, err := acquire(path, s.Path(k, name), true, wait)
+		if err != nil {
+			lock.Release()
+			return nil, err
+		}
+		lock.compat = append(lock.compat, old)
+	}
+	return lock, nil
 }
 
 // LockShared takes a shared lock on one unit: many builds can use it, and nothing can delete it.
@@ -177,6 +232,18 @@ func (s *Store) Ensure(k Kind, name, worktree string) (string, error) {
 	path := s.Path(k, name)
 	if s.userPaths[k] != "" {
 		return path, os.MkdirAll(path, 0o755)
+	}
+	if s.xcodeHostTools && k == HostTools {
+		if err := os.MkdirAll(s.xcodeRoot, 0o755); err != nil {
+			return "", err
+		}
+		base := s.base(k)
+		if err := os.Mkdir(base, 0o755); err != nil && !errors.Is(err, fs.ErrExist) {
+			return "", err
+		}
+		if info, err := os.Lstat(base); err != nil || !info.IsDir() {
+			return "", model.Errorf(model.CodeCacheLayout, "%s is not a real folder", base).Steps("Choose a separate SUPER_BUILD_XCODE_CACHE_ROOT")
+		}
 	}
 	if _, err := os.Lstat(path); errors.Is(err, fs.ErrNotExist) {
 		if err := s.create(path, marker{Tool: "super-build", Kind: k, Name: name, Worktree: worktree}); err != nil {
@@ -321,6 +388,11 @@ func (s *Store) list(k Kind) []unit {
 			return []unit{u}
 		}
 		return nil
+	}
+	if s.xcodeHostTools && k == HostTools {
+		if info, err := os.Lstat(s.base(k)); err != nil || !info.IsDir() {
+			return nil
+		}
 	}
 	entries, _ := os.ReadDir(s.base(k))
 	var out []unit

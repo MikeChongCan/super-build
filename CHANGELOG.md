@@ -4,6 +4,12 @@ All important changes are in this file. The format is [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-16
+
+### Fixed
+
+- With `SUPER_BUILD_XCODE_CACHE_ROOT`, set `SUPER_BUILD_XCODE_HOST_TOOLS=true` to store shared host tools in `sk-host-tools.noindex` under the Xcode root. Cleanup can remove stale entries it created there. It keeps unmarked folders and tools in use. Leave `SUPER_BUILD_HOST_TOOLS_ROOT` unset to enable this cleanup. Explicit overrides remain user-managed.
+
 ## [0.2.0] - 2026-12-16
 
 ### Added
