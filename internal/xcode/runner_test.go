@@ -18,6 +18,20 @@ import (
 	"github.com/MikeChongCan/super-build/internal/model"
 )
 
+func TestExactCacheLimit(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("SUPER_BUILD_CAS_LIMIT_GB", "1")
+	t.Setenv("SUPER_BUILD_CAS_LIMIT_BYTES", "123456789")
+	s, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	args := buildSettings(settingsParams{casLimitGB: s.Limits.CASLimitGB, casLimitBytes: s.CASLimitBytes})
+	if !slices.Contains(args, "COMPILATION_CACHE_LIMIT_SIZE=123456789") {
+		t.Fatal(args)
+	}
+}
+
 func TestBuildSettings(t *testing.T) {
 	p := settingsParams{worktree: "/private/var/wt", derivedData: "/dd", casPath: "/cas", casLimitGB: 2, prefixMapping: true, project: map[string]string{"B": "2", "A": "1"}}
 	got := buildSettings(p)

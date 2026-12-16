@@ -49,17 +49,39 @@ type fileID struct{ dev, ino uint64 }
 
 // Store is the cache root: <root>/{dd,cas,host-tools,logs}/<name>, plus lock files and trash.
 type Store struct {
-	Root string
+	Root      string
+	xcodeRoot string
 	// userPaths replace the managed folder of a kind. They are never marked and never deleted.
 	userPaths map[Kind]string
 }
 
 // Open checks the folder layout and returns the store. It does not create anything.
 func Open(s config.Settings) (*Store, error) {
-	st := &Store{Root: s.CacheRoot, userPaths: map[Kind]string{}}
+	st := &Store{Root: s.CacheRoot, xcodeRoot: paths.AbsReal(s.XcodeCacheRoot), userPaths: map[Kind]string{}}
+	if st.xcodeRoot != "" {
+		st.Root = filepath.Join(st.xcodeRoot, ".super-build")
+		if info, err := os.Lstat(st.Root); err == nil && !info.IsDir() {
+			return nil, model.Errorf(model.CodeCacheLayout, "%s is not a real folder", st.Root).Steps("Choose a separate SUPER_BUILD_XCODE_CACHE_ROOT")
+		}
+	}
 	for kind, p := range map[Kind]string{DerivedData: s.DerivedData, CAS: s.CASPath, HostTools: s.HostToolsRoot} {
 		if p != "" {
 			st.userPaths[kind] = p
+		}
+	}
+
+	if st.xcodeRoot != "" {
+		for kind, p := range st.userPaths {
+			if paths.IsSameOrAncestor(p, st.xcodeRoot) {
+				return nil, model.Errorf(model.CodeCacheLayout, "the %s folder overlaps the Xcode cache root", kind).Steps("Choose separate folders")
+			}
+			if paths.IsSameOrAncestor(st.xcodeRoot, p) {
+				rel, err := filepath.Rel(strings.ToLower(st.xcodeRoot), strings.ToLower(paths.AbsReal(p)))
+				first := strings.Split(rel, string(filepath.Separator))[0]
+				if err != nil || strings.HasPrefix(strings.ToLower(first), "wt-") || strings.EqualFold(first, "CompilationCache.noindex") || strings.EqualFold(first, ".super-build") {
+					return nil, model.Errorf(model.CodeCacheLayout, "the %s folder overlaps an Xcode cache unit", kind).Steps("Choose separate folders")
+				}
+			}
 		}
 	}
 	// Cleanup owns everything in these folders, so a folder of the user must not be there.
@@ -75,6 +97,11 @@ func Open(s config.Settings) (*Store, error) {
 	kinds := []Kind{DerivedData, CAS, HostTools}
 	for i, a := range kinds {
 		for _, b := range kinds[i+1:] {
+			// In Xcode mode all managed units are siblings. The checks above
+			// already exclude overrides inside them. Only pairs of overrides remain.
+			if st.xcodeRoot != "" && (st.userPaths[a] == "" || st.userPaths[b] == "") {
+				continue
+			}
 			pa, pb := st.base(a), st.base(b)
 			if paths.IsSameOrAncestor(pa, pb) || paths.IsSameOrAncestor(pb, pa) {
 				return nil, model.Errorf(model.CodeCacheLayout, "the %s folder %s and the %s folder %s must not contain each other", a, pa, b, pb).
@@ -90,6 +117,12 @@ func (s *Store) base(k Kind) string {
 	if p := s.userPaths[k]; p != "" {
 		return p
 	}
+	if s.xcodeRoot != "" {
+		switch k {
+		case DerivedData, CAS:
+			return s.xcodeRoot
+		}
+	}
 	return filepath.Join(s.Root, string(k))
 }
 
@@ -98,12 +131,15 @@ func (s *Store) Path(k Kind, name string) string {
 	if p := s.userPaths[k]; p != "" && k != HostTools {
 		return p
 	}
+	if s.xcodeRoot != "" && k == CAS {
+		return filepath.Join(s.xcodeRoot, "CompilationCache.noindex")
+	}
 	return filepath.Join(s.base(k), name)
 }
 
 func (s *Store) lockFile(k Kind, name string) string {
 	id := string(k) + "-" + name
-	if s.userPaths[k] != "" {
+	if s.userPaths[k] != "" || s.xcodeRoot != "" && (k == DerivedData || k == CAS) {
 		// Without case, because most Mac volumes ignore it. Two folders that differ only in case
 		// then share a lock, which is safe.
 		sum := sha256.Sum256([]byte(strings.ToLower(paths.AbsReal(s.Path(k, name)))))
@@ -172,7 +208,7 @@ func (s *Store) create(path string, m marker) error {
 	if err := os.WriteFile(filepath.Join(tmp, markerFile), data, 0o644); err != nil {
 		return err
 	}
-	err = unix.RenamexNp(tmp, path, unix.RENAME_EXCL)
+	err = renameNoReplace(tmp, path)
 	if err != nil {
 		// tmp holds only the marker that this call wrote.
 		_ = os.Remove(filepath.Join(tmp, markerFile))
@@ -267,9 +303,18 @@ func (s *Store) list(k Kind) []unit {
 		}
 		return nil
 	}
+	if s.xcodeRoot != "" && k == CAS {
+		if u, err := s.inspect(k, CASName); err == nil {
+			return []unit{u}
+		}
+		return nil
+	}
 	entries, _ := os.ReadDir(s.base(k))
 	var out []unit
 	for _, e := range entries {
+		if s.xcodeRoot != "" && k == DerivedData && !strings.HasPrefix(e.Name(), "wt-") {
+			continue
+		}
 		if strings.HasPrefix(e.Name(), ".") || (!e.IsDir() && e.Type()&fs.ModeSymlink == 0) {
 			continue
 		}

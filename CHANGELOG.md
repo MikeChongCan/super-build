@@ -4,10 +4,19 @@ All important changes are in this file. The format is [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-16
+
 ### Added
 
+- `SUPER_BUILD_XCODE_CACHE_ROOT` keeps the Xcode folder layout when switching to super-build. Existing folders without an ownership marker stay outside automatic cleanup.
+- `SUPER_BUILD_CAS_LIMIT_BYTES` sets an exact compilation cache limit. It takes precedence over the size in GiB.
+- `spm test` and `spm build` accept `--log` to save the raw output at a chosen path.
 - `install.sh` installs the latest binary from GitHub Releases and checks its SHA-256.
 - The agent skill is in `skills/super-build`, so tools that install skills from a repository find it. It says how to install the binary, and to use the CLI before the MCP server.
+
+### Fixed
+
+- The project builds on Linux, with Linux support for parent process lookup and safe cache folder moves.
 
 ## [0.1.0] - 2026-12-15
 

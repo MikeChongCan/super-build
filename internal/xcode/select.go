@@ -7,7 +7,6 @@ import (
 	"strconv"
 	"strings"
 
-	"golang.org/x/sys/unix"
 	"howett.net/plist"
 
 	"github.com/MikeChongCan/super-build/internal/model"
@@ -127,12 +126,4 @@ func findPinned(searchDir, pin string) (Selection, error) {
 	}
 	return Selection{}, model.Errorf(model.CodeXcodeNotFound, "the project needs Xcode %s, but %s has: %s", pin, searchDir, have).
 		Steps("Install Xcode "+pin+" in "+searchDir, "export SUPER_BUILD_XCODE_DEVELOPER_DIR=/path/to/Xcode.app/Contents/Developer")
-}
-
-// HostArch returns the architecture of the Mac, also when this binary runs under Rosetta.
-func HostArch() string {
-	if arm, err := unix.SysctlUint32("hw.optional.arm64"); err == nil && arm == 1 {
-		return "arm64"
-	}
-	return "x86_64"
 }

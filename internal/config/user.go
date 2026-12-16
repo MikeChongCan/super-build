@@ -44,13 +44,15 @@ type Limits struct {
 
 // Settings are all machine settings after environment, user file and defaults.
 type Settings struct {
-	CacheRoot string
+	CacheRoot      string
+	XcodeCacheRoot string
 	// DerivedData, CASPath and HostToolsRoot are folders that the user picked. Empty means: inside
 	// CacheRoot. super-build never marks and never cleans them.
 	DerivedData   string
 	CASPath       string
 	HostToolsRoot string
 
+	CASLimitBytes        *int
 	Limits               Limits
 	SkipMacroValidation  bool
 	SkipPluginValidation bool
@@ -103,10 +105,15 @@ func setPath(field func(*Settings) *string) func(*Settings, string) error {
 // EnvInfos is the complete list of environment variables. The order is the order of application.
 var EnvInfos = []EnvInfo{
 	{"SUPER_BUILD_CACHE_ROOT", "Cache folder. Default ~/Library/Caches/super-build", setPath(func(s *Settings) *string { return &s.CacheRoot })},
+	{"SUPER_BUILD_XCODE_CACHE_ROOT", "Xcode DerivedData root for worktree and compilation caches", setPath(func(s *Settings) *string { return &s.XcodeCacheRoot })},
 	{"SUPER_BUILD_DERIVED_DATA", "DerivedData folder that you manage. Never cleaned", setPath(func(s *Settings) *string { return &s.DerivedData })},
 	{"SUPER_BUILD_CAS_PATH", "Compilation cache folder that you manage. Never cleaned", setPath(func(s *Settings) *string { return &s.CASPath })},
 	{"SUPER_BUILD_HOST_TOOLS_ROOT", "Shared host tools folder that you manage. Never cleaned", setPath(func(s *Settings) *string { return &s.HostToolsRoot })},
 	{"SUPER_BUILD_CAS_LIMIT_GB", "Overrides [cache] cas_limit_gb", setInt(func(s *Settings) *int { return &s.Limits.CASLimitGB })},
+	{"SUPER_BUILD_CAS_LIMIT_BYTES", "Exact Xcode cache limit in bytes. Overrides SUPER_BUILD_CAS_LIMIT_GB", func(s *Settings, v string) error {
+		s.CASLimitBytes = new(int)
+		return setInt(func(*Settings) *int { return s.CASLimitBytes })(s, v)
+	}},
 	{"SUPER_BUILD_CAS_MAX_GB", "Overrides [cache] cas_max_gb", setInt(func(s *Settings) *int { return &s.Limits.CASMaxGB })},
 	{"SUPER_BUILD_HOST_TOOLS_MAX_GB", "Overrides [cache] host_tools_max_gb", setInt(func(s *Settings) *int { return &s.Limits.HostToolsMaxGB })},
 	{"SUPER_BUILD_MAX_TOTAL_GB", "Overrides [cache] max_total_gb", setInt(func(s *Settings) *int { return &s.Limits.MaxTotalGB })},
@@ -196,6 +203,9 @@ func LoadSettings(getenv func(string) string) (Settings, error) {
 		if err := e.apply(&s, v); err != nil {
 			return s, model.Errorf(model.CodeUsage, "%s: %v", e.Name, err).Steps("unset " + e.Name)
 		}
+	}
+	if s.XcodeCacheRoot != "" {
+		s.CacheRoot = filepath.Join(s.XcodeCacheRoot, ".super-build")
 	}
 	s.CacheRoot = paths.AbsReal(s.CacheRoot)
 	return s, nil

@@ -221,6 +221,12 @@ func (r *run) prepare(ctx context.Context) (err error) {
 	}
 
 	r.unit = UnitName(env.RepoRoot, *t)
+	if env.Settings.XcodeCacheRoot != "" && env.Settings.DerivedData == "" {
+		r.unit = "wt-" + filepath.Base(env.RepoRoot)
+		if t.Platform == config.PlatformIOSSimulator || t.Platform == config.PlatformIOSDevice {
+			r.unit += "-ios"
+		}
+	}
 	r.derivedData = env.Store.Path(cache.DerivedData, r.unit)
 	mapped := t.Config.UsesPrefixMapping()
 	if mapped {
@@ -333,7 +339,7 @@ func (r *run) useHostTools(key string) {
 	s := r.env.Settings
 	p := settingsParams{
 		worktree: r.env.RepoRoot, derivedData: r.derivedData,
-		casPath: r.env.Store.Path(cache.CAS, cache.CASName), casLimitGB: s.Limits.CASLimitGB,
+		casPath: r.env.Store.Path(cache.CAS, cache.CASName), casLimitGB: s.Limits.CASLimitGB, casLimitBytes: s.CASLimitBytes,
 		prefixMapping: r.target.Config.UsesPrefixMapping(),
 		cacheRemarks:  r.remarks,
 		project:       config.Expand(r.target.Config.BuildSettings, r.env.RepoRoot, r.derivedData),
@@ -483,6 +489,10 @@ func (r *run) build(ctx context.Context, start time.Time) error {
 		r.res.Hints = append(r.res.Hints, rep.Warnings...)
 	}
 
+	// An explicit log can live under DerivedData. Create the ownership marker first.
+	if _, err := store.Ensure(cache.DerivedData, r.unit, r.env.RepoRoot); err != nil {
+		return err
+	}
 	logLock, err := store.LockShared(cache.Logs, r.unit, sharedWait(r.env))
 	if err != nil {
 		return err
@@ -495,6 +505,9 @@ func (r *run) build(ctx context.Context, start time.Time) error {
 		}
 	} else if logPath, err = filepath.Abs(logPath); err != nil {
 		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(logPath), 0o755); err != nil {
+		return model.Errorf(model.CodeUsage, "create the log folder: %v", err)
 	}
 	logFile, err := os.Create(logPath)
 	if err != nil {
@@ -510,9 +523,6 @@ func (r *run) build(ctx context.Context, start time.Time) error {
 	}
 	defer casLock.Release()
 	if _, err := store.Ensure(cache.CAS, cache.CASName, ""); err != nil {
-		return err
-	}
-	if _, err := store.Ensure(cache.DerivedData, r.unit, r.env.RepoRoot); err != nil {
 		return err
 	}
 

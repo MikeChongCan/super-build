@@ -33,6 +33,7 @@ type settingsParams struct {
 	derivedData   string
 	casPath       string
 	casLimitGB    int
+	casLimitBytes *int
 	prefixMapping bool
 	linker        string // linker wrapper; empty: host tools stay in DerivedData
 	hostToolsDir  string
@@ -66,8 +67,12 @@ func buildSettings(p settingsParams) []string {
 		"COMPILER_INDEX_STORE_ENABLE=NO",
 		"INDEX_ENABLE_DATA_STORE=NO",
 	}
-	if p.casLimitGB > 0 {
-		out = append(out, "COMPILATION_CACHE_LIMIT_SIZE="+strconv.FormatInt(int64(p.casLimitGB)<<30, 10))
+	limit := int64(p.casLimitGB) << 30
+	if p.casLimitBytes != nil {
+		limit = int64(*p.casLimitBytes)
+	}
+	if limit > 0 {
+		out = append(out, "COMPILATION_CACHE_LIMIT_SIZE="+strconv.FormatInt(limit, 10))
 	}
 	if p.prefixMapping {
 		maps := "$(inherited)"

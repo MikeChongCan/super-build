@@ -463,7 +463,7 @@ func ownAndAncestorPIDs(pid int) map[int]struct{} {
 		if cur == 1 {
 			break
 		}
-		kp, err := unix.SysctlKinfoProc("kern.proc.pid", cur)
+		ppid, err := parentPID(cur)
 		if err != nil {
 			if cur == os.Getpid() {
 				ppid := os.Getppid()
@@ -473,7 +473,6 @@ func ownAndAncestorPIDs(pid int) map[int]struct{} {
 			}
 			break
 		}
-		ppid := int(kp.Eproc.Ppid)
 		if ppid <= 0 || ppid == cur {
 			break
 		}

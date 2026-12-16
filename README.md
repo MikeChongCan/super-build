@@ -173,7 +173,7 @@ Flags win over `SUPER_BUILD_` variables, then comes the user config, then the de
 
 ## What it deletes
 
-Everything is in `~/Library/Caches/super-build`. Builds clean old folders there. See the plan first with `super-build cache clean --dry-run`.
+By default, everything is in `~/Library/Caches/super-build`. Builds clean old folders there. See the plan first with `super-build cache clean --dry-run`.
 
 super-build deletes a folder only when all of this is true:
 
@@ -182,7 +182,11 @@ super-build deletes a folder only when all of this is true:
 - it is a real folder, not a symbolic link, and it is still the same folder that was measured;
 - no build uses it, and no build used it after it was measured.
 
-It never deletes a folder that you choose with a variable like `SUPER_BUILD_DERIVED_DATA`. Such a folder must not be inside the folders that super-build manages. It never changes `~/Library/Developer`.
+It never deletes a folder that you choose with a variable like `SUPER_BUILD_DERIVED_DATA`. Such a folder must not be inside the folders that super-build manages. The default layout leaves `~/Library/Developer` alone.
+
+To reuse an existing Xcode layout, set `SUPER_BUILD_XCODE_CACHE_ROOT` to the parent of `wt-<clone>` and `CompilationCache.noindex`. iOS adds `-ios` to the folder name. Give each clone a unique folder name. This option takes precedence over `SUPER_BUILD_CACHE_ROOT`. Locks and logs go in `.super-build` under that parent. New cache folders there follow the cleanup rules above. Existing folders without a marker are used and kept.
+
+`SUPER_BUILD_CAS_LIMIT_BYTES` takes precedence over the limit in GiB. Use `spm test --log PATH` or `spm build --log PATH` to choose a raw log file.
 
 ## Credits
 

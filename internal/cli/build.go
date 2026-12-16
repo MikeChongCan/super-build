@@ -145,6 +145,7 @@ func (a *app) spmCmd() *cobra.Command {
 			}),
 		}
 		f := sub.Flags()
+		f.StringVar(&req.LogPath, "log", "", "path of the raw log (default: in the cache folder)")
 		f.StringVar(&req.Package, "package", "", "package name in packages_dir of .super-build.toml")
 		f.StringVar(&req.PackagePath, "package-path", "", "package folder, relative to the repository root")
 		if action == "build" {

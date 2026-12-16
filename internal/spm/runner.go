@@ -24,6 +24,7 @@ type RunRequest struct {
 	Action      string // build or test
 	Package     string
 	PackagePath string
+	LogPath     string
 	Target      string
 	Filter      string
 	Skip        string
@@ -149,7 +150,12 @@ func execute(ctx context.Context, env *xcode.Env, req RunRequest, progress io.Wr
 		return err
 	}
 	defer lock.Release()
-	logPath, err := env.Store.NewLog(logs, dir, name+"-"+req.Action, start)
+	logPath := req.LogPath
+	if logPath == "" {
+		logPath, err = env.Store.NewLog(logs, dir, name+"-"+req.Action, start)
+	} else {
+		logPath, err = filepath.Abs(logPath)
+	}
 	if err != nil {
 		return err
 	}

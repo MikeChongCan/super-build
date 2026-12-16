@@ -7,8 +7,6 @@ import (
 	"os"
 	"path/filepath"
 
-	"golang.org/x/sys/unix"
-
 	"github.com/MikeChongCan/super-build/internal/model"
 	"github.com/MikeChongCan/super-build/internal/paths"
 )
@@ -40,9 +38,9 @@ type logFile struct {
 // log file inside u when file is not nil. u and file come from an earlier inspection, so remove
 // takes the lock and checks everything again before it changes anything.
 func (s *Store) remove(u unit, file *logFile) error {
-	container := filepath.Join(s.Root, string(u.kind))
+	container := s.base(u.kind)
 	if u.name == "" || u.name == "." || u.name == ".." || filepath.Base(u.name) != u.name ||
-		s.userPaths[u.kind] == "" && u.path != filepath.Join(container, u.name) {
+		s.userPaths[u.kind] == "" && u.path != s.Path(u.kind, u.name) {
 		return refuseOutsideRoot
 	}
 	for _, p := range s.userPaths {
@@ -122,7 +120,7 @@ func (s *Store) discard(u unit) error {
 			return emptyTrash(moved)
 		}
 	}
-	if err := unix.RenamexNp(moved, u.path, unix.RENAME_EXCL); err != nil {
+	if err := renameNoReplace(moved, u.path); err != nil {
 		return fmt.Errorf("%w; it is now at %s: %w", refuseReplaced, moved, err)
 	}
 	return refuseReplaced

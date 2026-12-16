@@ -94,12 +94,16 @@ type platformRecord struct {
 // next to the DerivedData of the question, because xcodebuild needs seconds for it.
 func DetectPlatform(ctx context.Context, env *Env, sel Selection, t Target) (string, error) {
 	name := unitName("probe", env.RepoRoot, t.Rel)
-	lock, err := env.Store.Lock(cache.DerivedData, name, sharedWait(env))
+	kind := cache.DerivedData
+	if env.Settings.XcodeCacheRoot != "" && env.Settings.DerivedData == "" {
+		kind = cache.Logs
+	}
+	lock, err := env.Store.Lock(kind, name, sharedWait(env))
 	if err != nil {
 		return "", err
 	}
 	defer lock.Release()
-	dir, err := env.Store.Ensure(cache.DerivedData, name, env.RepoRoot)
+	dir, err := env.Store.Ensure(kind, name, env.RepoRoot)
 	if err != nil {
 		return "", err
 	}
