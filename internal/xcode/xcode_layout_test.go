@@ -73,3 +73,25 @@ func TestPlatformProbeCountsAsDerivedData(t *testing.T) {
 		t.Fatal(dd)
 	}
 }
+
+func TestXcodeLayoutUnicodeAndLogInsideCAS(t *testing.T) {
+	f := newFixture(t, "exit 0")
+	root := filepath.Join(f.tmp, "cache-root")
+	f.env.Settings.XcodeCacheRoot = root
+	var first string
+	for i, name := range []string{"Caf\u00e9", "Cafe\u0301"} {
+		repo := filepath.Join(f.tmp, []string{"one", "two"}[i], name)
+		write(t, filepath.Join(repo, ".git"), "gitdir: elsewhere")
+		makeProject(t, filepath.Join(repo, "App.xcodeproj"), "App")
+		env, err := Load(f.env.Settings, repo)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.env = env
+		r := f.run(RunRequest{Action: "build", LogPath: filepath.Join(root, "CompilationCache.noindex", "build.log")})
+		if !r.OK || !env.Store.Status(time.Now()).CAS.Owned || unsafeName.MatchString(filepath.Base(r.Paths.DerivedData)) || first == r.Paths.DerivedData {
+			t.Fatal(r)
+		}
+		first = r.Paths.DerivedData
+	}
+}

@@ -71,18 +71,19 @@ chose with an environment variable. Builds run the same cleanup by themselves.`,
 			if err != nil {
 				return nil, err
 			}
+			r := model.NewResult("cache_clean")
+			r.CleanReport = rep
 			if ensureCAS && !dryRun {
 				lock, err := store.LockShared(cache.CAS, cache.CASName, 5*time.Second)
 				if err != nil {
-					return nil, err
+					return r.Fail(err), nil
 				}
 				defer lock.Release()
 				if _, err := store.Ensure(cache.CAS, cache.CASName, ""); err != nil {
-					return nil, err
+					return r.Fail(err), nil
 				}
 			}
-			r := model.NewResult("cache_clean")
-			r.OK, r.CleanReport = true, rep
+			r.OK = true
 			return r, nil
 		}),
 	}

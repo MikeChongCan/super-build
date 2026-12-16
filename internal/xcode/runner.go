@@ -224,7 +224,13 @@ func (r *run) prepare(ctx context.Context) (err error) {
 	if t.Platform == config.PlatformIOSSimulator || t.Platform == config.PlatformIOSDevice {
 		preferred += "-ios"
 	}
-	r.unit, err = env.Store.XcodeUnit(preferred, UnitName(env.RepoRoot, *t), req.DryRun)
+	unique := UnitName(env.RepoRoot, *t)
+	// APFS can treat different Unicode spellings as the same folder. Use
+	// the ASCII name with the full target's hash for those worktrees.
+	if unsafeName.MatchString(preferred) || len(preferred) > 255 {
+		preferred = unique
+	}
+	r.unit, err = env.Store.XcodeUnit(preferred, unique, req.DryRun)
 	if err != nil {
 		return err
 	}
@@ -490,8 +496,16 @@ func (r *run) build(ctx context.Context, start time.Time) error {
 		r.res.Hints = append(r.res.Hints, rep.Warnings...)
 	}
 
-	// An explicit log can live under DerivedData. Create the ownership marker first.
+	// An explicit log can live under either cache. Create both ownership markers first.
 	if _, err := store.Ensure(cache.DerivedData, r.unit, r.env.RepoRoot); err != nil {
+		return err
+	}
+	casLock, err := store.LockShared(cache.CAS, cache.CASName, sharedWait(r.env))
+	if err != nil {
+		return err
+	}
+	defer casLock.Release()
+	if _, err := store.Ensure(cache.CAS, cache.CASName, ""); err != nil {
 		return err
 	}
 	logLock, err := store.LockShared(cache.Logs, r.unit, sharedWait(r.env))
@@ -517,15 +531,6 @@ func (r *run) build(ctx context.Context, start time.Time) error {
 	defer logFile.Close()
 	r.res.Paths.RawLogPath = logPath
 	r.say("log %s", logPath)
-
-	casLock, err := store.LockShared(cache.CAS, cache.CASName, sharedWait(r.env))
-	if err != nil {
-		return err
-	}
-	defer casLock.Release()
-	if _, err := store.Ensure(cache.CAS, cache.CASName, ""); err != nil {
-		return err
-	}
 
 	if r.req.Action != "clean" { // clean must never delete tools that other worktrees use
 		info, key, err := r.decideHostTools(ctx, logFile)

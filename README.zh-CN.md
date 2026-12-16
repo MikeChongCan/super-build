@@ -110,7 +110,7 @@ agent 能用命令行时，请用命令行。不能用命令行的 agent 可以�
 
 默认情况下，所有数据都在 `~/Library/Caches/super-build`，构建时会清理旧文件夹。先用 `super-build cache clean --dry-run` 查看计划。只有同时满足这些条件才会删除：在缓存目录里；由 super-build 创建并有标记文件；不是符号链接，而且仍是刚才检查的那个文件夹；没有构建在使用，检查之后也没有构建用过。通过 `SUPER_BUILD_DERIVED_DATA` 等变量指定的自管文件夹不会被删除。默认配置不会修改 `~/Library/Developer`。
 
-要沿用 Xcode 的目录结构，可将 `SUPER_BUILD_XCODE_CACHE_ROOT` 设为 `wt-<克隆目录名>` 和 `CompilationCache.noindex` 的父目录。iOS 会加上 `-ios` 后缀。若其他克隆、项目或平台已使用该名称，super-build 会添加哈希后缀。此设置优先于 `SUPER_BUILD_CACHE_ROOT`，锁和日志存放在该目录下的 `.super-build` 中。新建的缓存目录适用上述清理规则。已有的无标记目录会保留。
+要沿用 Xcode 的目录结构，可将 `SUPER_BUILD_XCODE_CACHE_ROOT` 设为 `wt-<克隆目录名>` 和 `CompilationCache.noindex` 的父目录。iOS 会加上 `-ios` 后缀。若其他克隆、项目或平台已使用该名称，或名称含有 `A-Z a-z 0-9 . _ -` 以外的字符，super-build 会使用带哈希后缀的 ASCII 短名称。此设置优先于 `SUPER_BUILD_CACHE_ROOT`，锁和日志存放在该目录下的 `.super-build` 中。新建的缓存目录适用上述清理规则。已有的无标记目录会保留。
 
 `SUPER_BUILD_CAS_LIMIT_BYTES` 优先于以 GiB 为单位的限制。`spm test` 和 `spm build` 可用 `--log PATH` 指定日志文件。
 

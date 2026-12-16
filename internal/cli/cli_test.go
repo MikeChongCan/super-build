@@ -386,3 +386,14 @@ func TestEnsureCompilationCache(t *testing.T) {
 		t.Fatal(r)
 	}
 }
+
+func TestFailedCacheSetupRetainsCleanupReport(t *testing.T) {
+	newRepo(t)
+	root := t.TempDir()
+	t.Setenv("SUPER_BUILD_XCODE_CACHE_ROOT", root)
+	write(t, filepath.Join(root, "CompilationCache.noindex"), "file")
+	r := result(t, "cache", "clean", "--ensure-cas-dir")
+	if r.OK || r.CleanReport == nil || len(r.CleanReport.Skipped) == 0 {
+		t.Fatal(r)
+	}
+}
