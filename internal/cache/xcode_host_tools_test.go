@@ -178,3 +178,12 @@ func TestXcodeHostToolLockAliasInProcess(t *testing.T) {
 		t.Fatal("acquired lock through alias")
 	}
 }
+
+func TestXcodeLegacyLockMixedCaseDataVolume(t *testing.T) {
+	s := &Store{Root: "locks-root", xcodeRoot: "/system/Volumes/DATA/Users/Dev/cache", xcodeHostTools: true}
+	want := s.pathLock("/Users/Dev/cache/sk-host-tools.noindex/busy")
+	keys := s.legacyLocks(HostTools, "busy")
+	if len(keys) != 2 || keys[1] != want {
+		t.Fatalf("missing compatibility lock %q: %v", want, keys)
+	}
+}

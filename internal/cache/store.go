@@ -178,9 +178,9 @@ func (s *Store) legacyLocks(k Kind, name string) []string {
 	if k != HostTools || !s.xcodeHostTools {
 		return nil
 	}
-	path := s.Path(k, name)
+	path := strings.ToLower(s.Path(k, name))
 	out := []string{s.pathLock(path)}
-	const prefix = "/System/Volumes/Data"
+	const prefix = "/system/volumes/data"
 	if strings.HasPrefix(path, prefix+"/") {
 		out = append(out, s.pathLock(strings.TrimPrefix(path, prefix)))
 	} else if runtime.GOOS == "darwin" {
