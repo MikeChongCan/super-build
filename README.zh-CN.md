@@ -112,6 +112,8 @@ agent 能用命令行时，请用命令行。不能用命令行的 agent 可以�
 
 要沿用 Xcode 的目录结构，可将 `SUPER_BUILD_XCODE_CACHE_ROOT` 设为 `wt-<克隆目录名>` 和 `CompilationCache.noindex` 的父目录。iOS 会加上 `-ios` 后缀。若其他克隆、项目或平台已使用该名称，或名称含有 `A-Z a-z 0-9 . _ -` 以外的字符，super-build 会使用带哈希后缀的 ASCII 短名称。此设置优先于 `SUPER_BUILD_CACHE_ROOT`，锁和日志存放在该目录下的 `.super-build` 中。新建的缓存目录适用上述清理规则。已有的无标记目录会保留。
 
+在此布局下，共享的宿主工具位于与 `CompilationCache.noindex` 同级的 `sk-host-tools.noindex` 中。super-build 只管理自己新建的条目。已有的无标记条目即使再次使用，也不会被标记或清理。要使用自动清理，请保留 `SUPER_BUILD_HOST_TOOLS_ROOT` 为空。显式指定的目录由用户自行管理。
+
 `SUPER_BUILD_CAS_LIMIT_BYTES` 优先于以 GiB 为单位的限制。`spm test` 和 `spm build` 可用 `--log PATH` 指定日志文件。
 
 ## 致谢

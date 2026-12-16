@@ -95,3 +95,23 @@ func TestXcodeLayoutUnicodeAndLogInsideCAS(t *testing.T) {
 		first = r.Paths.DerivedData
 	}
 }
+
+func TestXcodeLayoutBuildManagesNewHostTools(t *testing.T) {
+	f := newFixture(t, "exit 0")
+	root := filepath.Join(f.tmp, "xcode-cache")
+	f.env.Settings.XcodeCacheRoot = root
+	env, err := Load(f.env.Settings, f.env.RepoRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.env = env
+	f.useRemotePackage()
+	r := f.run(RunRequest{Action: "build"})
+	if !r.OK || r.HostTools == nil || filepath.Dir(r.HostTools.Dir) != filepath.Join(root, "sk-host-tools.noindex") {
+		t.Fatalf("build: %s, host tools: %+v", r.Message, r.HostTools)
+	}
+	entries := env.Store.Status(time.Now()).HostTools
+	if len(entries) != 1 || !entries[0].Owned || entries[0].Path != r.HostTools.Dir {
+		t.Fatalf("host tool status: %+v", entries)
+	}
+}

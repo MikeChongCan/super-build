@@ -105,7 +105,7 @@ func setPath(field func(*Settings) *string) func(*Settings, string) error {
 // EnvInfos is the complete list of environment variables. The order is the order of application.
 var EnvInfos = []EnvInfo{
 	{"SUPER_BUILD_CACHE_ROOT", "Cache folder. Default ~/Library/Caches/super-build", setPath(func(s *Settings) *string { return &s.CacheRoot })},
-	{"SUPER_BUILD_XCODE_CACHE_ROOT", "Xcode DerivedData root for worktree and compilation caches", setPath(func(s *Settings) *string { return &s.XcodeCacheRoot })},
+	{"SUPER_BUILD_XCODE_CACHE_ROOT", "Xcode DerivedData root for worktree, compilation and shared host tool caches", setPath(func(s *Settings) *string { return &s.XcodeCacheRoot })},
 	{"SUPER_BUILD_DERIVED_DATA", "DerivedData folder that you manage. Never cleaned", setPath(func(s *Settings) *string { return &s.DerivedData })},
 	{"SUPER_BUILD_CAS_PATH", "Compilation cache folder that you manage. Never cleaned", setPath(func(s *Settings) *string { return &s.CASPath })},
 	{"SUPER_BUILD_HOST_TOOLS_ROOT", "Shared host tools folder that you manage. Never cleaned", setPath(func(s *Settings) *string { return &s.HostToolsRoot })},

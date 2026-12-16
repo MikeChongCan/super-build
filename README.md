@@ -186,6 +186,8 @@ It never deletes a folder that you choose with a variable like `SUPER_BUILD_DERI
 
 To reuse an existing Xcode layout, set `SUPER_BUILD_XCODE_CACHE_ROOT` to the parent of `wt-<clone>` and `CompilationCache.noindex`. iOS adds `-ios` to the folder name. If another clone, project or platform already uses that name, or it contains characters outside `A-Z a-z 0-9 . _ -`, super-build uses a short ASCII name with a hash. This option takes precedence over `SUPER_BUILD_CACHE_ROOT`. Locks and logs go in `.super-build` under that parent. New cache folders there follow the cleanup rules above. Existing folders without a marker are used and kept.
 
+In this layout, shared host tools go in `sk-host-tools.noindex` next to `CompilationCache.noindex`. Only new entries created by super-build are managed. Existing unmarked entries stay unmarked, even after a build uses them. Leave `SUPER_BUILD_HOST_TOOLS_ROOT` unset to use the managed location. Setting it explicitly selects a user-managed folder.
+
 `SUPER_BUILD_CAS_LIMIT_BYTES` takes precedence over the limit in GiB. Use `spm test --log PATH` or `spm build --log PATH` to choose a raw log file.
 
 ## Credits
