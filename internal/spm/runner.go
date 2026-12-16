@@ -24,6 +24,7 @@ type RunRequest struct {
 	Action      string // build or test
 	Package     string
 	PackagePath string
+	LogPath     string
 	Target      string
 	Filter      string
 	Skip        string
@@ -149,13 +150,21 @@ func execute(ctx context.Context, env *xcode.Env, req RunRequest, progress io.Wr
 		return err
 	}
 	defer lock.Release()
-	logPath, err := env.Store.NewLog(logs, dir, name+"-"+req.Action, start)
+	logPath := req.LogPath
+	if logPath == "" {
+		logPath, err = env.Store.NewLog(logs, dir, name+"-"+req.Action, start)
+	} else {
+		logPath, err = filepath.Abs(logPath)
+	}
 	if err != nil {
 		return err
 	}
+	if err := os.MkdirAll(filepath.Dir(logPath), 0o755); err != nil {
+		return model.Errorf(model.CodeUsage, "create the log folder: %v", err)
+	}
 	logFile, err := os.Create(logPath)
 	if err != nil {
-		return err
+		return model.Errorf(model.CodeUsage, "create the log file: %v", err)
 	}
 	defer logFile.Close()
 	res.Paths.RawLogPath = logPath

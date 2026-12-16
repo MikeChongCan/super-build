@@ -15,7 +15,7 @@ import (
 func main() {
 	ctx, stop := proc.WithSignalContext(context.Background())
 	defer stop()
-	_, ttyErr := unix.IoctlGetTermios(int(os.Stdout.Fd()), unix.TIOCGETA)
+	_, ttyErr := unix.IoctlGetTermios(int(os.Stdout.Fd()), terminalGetAttributes)
 	os.Exit(cli.Execute(ctx, os.Args[1:], os.Stdout, os.Stderr, cli.Options{
 		RunMCP:      mcpserver.ServeStdio,
 		StdoutIsTTY: ttyErr == nil,

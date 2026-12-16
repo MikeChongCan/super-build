@@ -367,3 +367,33 @@ func errorCodesInSource(t *testing.T) map[string]string {
 	}
 	return used
 }
+
+func TestEnsureCompilationCache(t *testing.T) {
+	newRepo(t)
+	root := t.TempDir()
+	t.Setenv("SUPER_BUILD_XCODE_CACHE_ROOT", root)
+	path := filepath.Join(root, "CompilationCache.noindex")
+	if r := result(t, "cache", "clean", "--ensure-cas-dir", "--dry-run"); !r.OK {
+		t.Fatal(r)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatal("dry run created compilation cache")
+	}
+	if r := result(t, "cache", "clean", "--ensure-cas-dir"); !r.OK {
+		t.Fatal(r)
+	}
+	if r := result(t, "cache", "status"); !r.OK || !r.CacheStatus.CAS.Owned {
+		t.Fatal(r)
+	}
+}
+
+func TestFailedCacheSetupRetainsCleanupReport(t *testing.T) {
+	newRepo(t)
+	root := t.TempDir()
+	t.Setenv("SUPER_BUILD_XCODE_CACHE_ROOT", root)
+	write(t, filepath.Join(root, "CompilationCache.noindex"), "file")
+	r := result(t, "cache", "clean", "--ensure-cas-dir")
+	if r.OK || r.CleanReport == nil || len(r.CleanReport.Skipped) == 0 {
+		t.Fatal(r)
+	}
+}

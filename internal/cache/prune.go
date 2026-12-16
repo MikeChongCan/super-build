@@ -111,7 +111,11 @@ func (s *Store) Prune(opts PruneOptions) (*model.CleanReport, error) {
 		Skipped:   []model.CleanSkip{},
 		FreeBytes: opts.Free(s.Root),
 	}}
-	if _, err := os.Stat(s.Root); err != nil {
+	root := s.Root
+	if s.xcodeRoot != "" {
+		root = s.xcodeRoot
+	}
+	if _, err := os.Stat(root); err != nil {
 		return p.rep, nil // nothing was built yet
 	}
 	if !opts.DryRun {

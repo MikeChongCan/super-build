@@ -147,3 +147,22 @@ func TestOneCompleteTestRun(t *testing.T) {
 		t.Errorf("after the release: %+v", r)
 	}
 }
+
+func TestExplicitLog(t *testing.T) {
+	env := newEnv(t, "echo complete")
+	path := filepath.Join(env.RepoRoot, "artifacts", "test.log")
+	req := RunRequest{Action: "test", Package: "One", LogPath: path, DryRun: true}
+	if r := run(env, req); !r.OK {
+		t.Fatal(r)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatal("dry run wrote a log")
+	}
+	req.DryRun = false
+	if r := run(env, req); !r.OK || r.Paths.RawLogPath != path {
+		t.Fatal(r)
+	}
+	if b, err := os.ReadFile(path); err != nil || string(b) != "complete\n" {
+		t.Fatalf("log %q: %v", b, err)
+	}
+}
