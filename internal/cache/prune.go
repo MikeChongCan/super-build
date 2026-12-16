@@ -209,7 +209,7 @@ func (p *pruner) candidates(k Kind) (out []candidate, total int64) {
 		u.bytes = diskUsage(u.path)
 		total += u.bytes
 		c := candidate{u, u.orphaned()}
-		switch locked, pid := probe(p.lockFile(k, u.name)); {
+		switch locked, pid := p.probeUnit(k, u.name); {
 		case p.userPaths[k] != "":
 			p.skip(u.path, refuseUserPath, 0)
 		case !u.owned:
@@ -267,7 +267,7 @@ func (p *pruner) delete(u unit, file *logFile, bytes int64, lastUsed time.Time, 
 			p.skip(path, refuseNotOwned, 0)
 			return
 		}
-		if locked, pid := probe(p.lockFile(u.kind, u.name)); locked {
+		if locked, pid := p.probeUnit(u.kind, u.name); locked {
 			p.skip(path, refuseLocked, pid)
 			return
 		}
@@ -299,7 +299,7 @@ func days(now, then time.Time) int64 { return max(0, int64(now.Sub(then).Hours()
 // Status measures every cache folder.
 func (s *Store) Status(now time.Time) *model.CacheStatusReport {
 	entry := func(u unit) model.CacheEntry {
-		locked, _ := probe(s.lockFile(u.kind, u.name))
+		locked, _ := s.probeUnit(u.kind, u.name)
 		return model.CacheEntry{
 			Name: u.name, Path: u.path, Bytes: diskUsage(u.path), IdleDays: days(now, u.lastUsed),
 			Owned: u.owned, Locked: locked, Worktree: u.worktree, Orphaned: u.orphaned(),

@@ -18,8 +18,9 @@ import (
 
 // Lock is a held fcntl lock. Release it when the work is done.
 type Lock struct {
-	path string
-	once sync.Once
+	path   string
+	once   sync.Once
+	compat []*Lock
 }
 
 type heldLock struct {
@@ -42,6 +43,9 @@ func (l *Lock) Release() {
 		return
 	}
 	l.once.Do(func() {
+		for _, lock := range l.compat {
+			lock.Release()
+		}
 		held.Lock()
 		defer held.Unlock()
 		h := held.locks[l.path]
@@ -63,7 +67,7 @@ func acquire(path, what string, exclusive bool, wait time.Duration) (*Lock, erro
 		kind = unix.F_WRLCK
 	}
 	for deadline := time.Now().Add(wait); ; {
-		ok, pid, err := tryAcquire(path, kind)
+		ok, pid, err := tryAcquire(&path, kind)
 		if err != nil {
 			return nil, fmt.Errorf("lock %s: %w", path, err)
 		}
@@ -78,14 +82,34 @@ func acquire(path, what string, exclusive bool, wait time.Duration) (*Lock, erro
 	}
 }
 
-func tryAcquire(path string, kind int16) (ok bool, holder int, err error) {
+// Resolve aliases before opening a second descriptor. Closing that descriptor
+// would drop every fcntl lock this process holds on the same inode.
+func heldPath(path string) string {
+	if len(held.locks) == 0 || held.locks[path] != nil {
+		return path
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return path
+	}
+	for key, h := range held.locks {
+		if other, err := h.file.Stat(); err == nil && os.SameFile(info, other) {
+			return key
+		}
+	}
+	return path
+}
+
+func tryAcquire(requested *string, kind int16) (ok bool, holder int, err error) {
 	held.Lock()
 	defer held.Unlock()
+	path := heldPath(*requested)
 	if h := held.locks[path]; h != nil {
 		if h.exclusive || kind == unix.F_WRLCK {
 			return false, os.Getpid(), nil
 		}
 		h.refs++
+		*requested = path
 		return true, 0, nil
 	}
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o644)
@@ -121,7 +145,7 @@ func holderPID(f *os.File) int {
 func probe(path string) (locked bool, pid int) {
 	held.Lock()
 	defer held.Unlock()
-	if held.locks[path] != nil {
+	if held.locks[heldPath(path)] != nil {
 		return true, os.Getpid()
 	}
 	f, err := os.Open(path)

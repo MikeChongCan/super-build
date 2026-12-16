@@ -100,6 +100,7 @@ func TestXcodeLayoutBuildManagesNewHostTools(t *testing.T) {
 	f := newFixture(t, "exit 0")
 	root := filepath.Join(f.tmp, "xcode-cache")
 	f.env.Settings.XcodeCacheRoot = root
+	f.env.Settings.XcodeHostTools = true
 	env, err := Load(f.env.Settings, f.env.RepoRoot)
 	if err != nil {
 		t.Fatal(err)
