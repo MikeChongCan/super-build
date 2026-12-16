@@ -93,3 +93,52 @@ func TestXcodeLayoutStatusAndPrune(t *testing.T) {
 		t.Fatalf("CAS was not pruned: %+v %v", report, err)
 	}
 }
+
+func TestXcodeLayoutNameCollision(t *testing.T) {
+	root := paths.AbsReal(t.TempDir())
+	s := newStore(t, func(c *config.Settings) { c.XcodeCacheRoot = root })
+	for _, tc := range []struct {
+		short, unique, want string
+		dry                 bool
+	}{
+		{"wt-app", "wt-app-1111", "wt-app", true},
+		{"wt-app", "wt-app-2222", "wt-app", false},
+		{"wt-App", "wt-App-3333", "wt-App-3333", false},
+		{"wt-app", "wt-app-1111", "wt-app-1111", true},
+		{"wt-app", "wt-app-1111", "wt-app-1111", false},
+		{"wt-app", "wt-app-2222", "wt-app", false},
+	} {
+		got, err := s.XcodeUnit(tc.short, tc.unique, tc.dry)
+		if err != nil || got != tc.want {
+			t.Fatalf("%+v: %q %v", tc, got, err)
+		}
+	}
+}
+
+func TestXcodeLayoutRejectsSymlinkUnits(t *testing.T) {
+	root := paths.AbsReal(t.TempDir())
+	s := newStore(t, func(c *config.Settings) { c.XcodeCacheRoot = root })
+	parent := makeUnit(t, s, DerivedData, "wt-b", "", 0)
+	for _, tc := range []struct {
+		k    Kind
+		name string
+	}{{DerivedData, "wt-a"}, {CAS, CASName}} {
+		if err := os.Symlink(parent.path, s.Path(tc.k, tc.name)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.Ensure(tc.k, tc.name, ""); err == nil {
+			t.Fatal("followed symlink", tc)
+		}
+	}
+}
+
+func TestXcodeFirstCleanupPreview(t *testing.T) {
+	root := paths.AbsReal(t.TempDir())
+	s := newStore(t, func(c *config.Settings) { c.XcodeCacheRoot = root })
+	write(t, filepath.Join(root, "wt-existing", "file"), "keep")
+	write(t, filepath.Join(root, "CompilationCache.noindex", "file"), "keep")
+	report, err := s.Prune(PruneOptions{DryRun: true})
+	if err != nil || len(report.Skipped) != 2 || exists(s.Root) {
+		t.Fatal(report, err)
+	}
+}

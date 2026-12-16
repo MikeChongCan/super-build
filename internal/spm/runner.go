@@ -159,9 +159,12 @@ func execute(ctx context.Context, env *xcode.Env, req RunRequest, progress io.Wr
 	if err != nil {
 		return err
 	}
+	if err := os.MkdirAll(filepath.Dir(logPath), 0o755); err != nil {
+		return model.Errorf(model.CodeUsage, "create the log folder: %v", err)
+	}
 	logFile, err := os.Create(logPath)
 	if err != nil {
-		return err
+		return model.Errorf(model.CodeUsage, "create the log file: %v", err)
 	}
 	defer logFile.Close()
 	res.Paths.RawLogPath = logPath

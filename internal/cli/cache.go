@@ -35,7 +35,7 @@ func (a *app) cacheCmd() *cobra.Command {
 		}),
 	})
 
-	var dryRun bool
+	var dryRun, ensureCAS bool
 	limits := []struct {
 		flag, usage string
 		value       int
@@ -71,11 +71,22 @@ chose with an environment variable. Builds run the same cleanup by themselves.`,
 			if err != nil {
 				return nil, err
 			}
+			if ensureCAS && !dryRun {
+				lock, err := store.LockShared(cache.CAS, cache.CASName, 5*time.Second)
+				if err != nil {
+					return nil, err
+				}
+				defer lock.Release()
+				if _, err := store.Ensure(cache.CAS, cache.CASName, ""); err != nil {
+					return nil, err
+				}
+			}
 			r := model.NewResult("cache_clean")
 			r.OK, r.CleanReport = true, rep
 			return r, nil
 		}),
 	}
+	clean.Flags().BoolVar(&ensureCAS, "ensure-cas-dir", false, "create the compilation cache after cleanup unless this is a dry run")
 	clean.Flags().BoolVar(&dryRun, "dry-run", false, "show what would be deleted, and delete nothing")
 	for i := range limits {
 		clean.Flags().IntVar(&limits[i].value, limits[i].flag, 0, limits[i].usage+" (default: the user config; 0 = no limit)")

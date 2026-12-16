@@ -184,7 +184,7 @@ super-build deletes a folder only when all of this is true:
 
 It never deletes a folder that you choose with a variable like `SUPER_BUILD_DERIVED_DATA`. Such a folder must not be inside the folders that super-build manages. The default layout leaves `~/Library/Developer` alone.
 
-To reuse an existing Xcode layout, set `SUPER_BUILD_XCODE_CACHE_ROOT` to the parent of `wt-<clone>` and `CompilationCache.noindex`. iOS adds `-ios` to the folder name. Give each clone a unique folder name. This option takes precedence over `SUPER_BUILD_CACHE_ROOT`. Locks and logs go in `.super-build` under that parent. New cache folders there follow the cleanup rules above. Existing folders without a marker are used and kept.
+To reuse an existing Xcode layout, set `SUPER_BUILD_XCODE_CACHE_ROOT` to the parent of `wt-<clone>` and `CompilationCache.noindex`. iOS adds `-ios` to the folder name. If another clone, project or platform already uses that name, super-build adds a hash. This option takes precedence over `SUPER_BUILD_CACHE_ROOT`. Locks and logs go in `.super-build` under that parent. New cache folders there follow the cleanup rules above. Existing folders without a marker are used and kept.
 
 `SUPER_BUILD_CAS_LIMIT_BYTES` takes precedence over the limit in GiB. Use `spm test --log PATH` or `spm build --log PATH` to choose a raw log file.
 

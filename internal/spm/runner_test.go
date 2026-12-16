@@ -150,7 +150,7 @@ func TestOneCompleteTestRun(t *testing.T) {
 
 func TestExplicitLog(t *testing.T) {
 	env := newEnv(t, "echo complete")
-	path := filepath.Join(env.RepoRoot, "test.log")
+	path := filepath.Join(env.RepoRoot, "artifacts", "test.log")
 	req := RunRequest{Action: "test", Package: "One", LogPath: path, DryRun: true}
 	if r := run(env, req); !r.OK {
 		t.Fatal(r)

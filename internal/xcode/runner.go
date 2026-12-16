@@ -220,12 +220,13 @@ func (r *run) prepare(ctx context.Context) (err error) {
 		}
 	}
 
-	r.unit = UnitName(env.RepoRoot, *t)
-	if env.Settings.XcodeCacheRoot != "" && env.Settings.DerivedData == "" {
-		r.unit = "wt-" + filepath.Base(env.RepoRoot)
-		if t.Platform == config.PlatformIOSSimulator || t.Platform == config.PlatformIOSDevice {
-			r.unit += "-ios"
-		}
+	preferred := "wt-" + filepath.Base(env.RepoRoot)
+	if t.Platform == config.PlatformIOSSimulator || t.Platform == config.PlatformIOSDevice {
+		preferred += "-ios"
+	}
+	r.unit, err = env.Store.XcodeUnit(preferred, UnitName(env.RepoRoot, *t), req.DryRun)
+	if err != nil {
+		return err
 	}
 	r.derivedData = env.Store.Path(cache.DerivedData, r.unit)
 	mapped := t.Config.UsesPrefixMapping()

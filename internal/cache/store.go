@@ -78,7 +78,9 @@ func Open(s config.Settings) (*Store, error) {
 			if paths.IsSameOrAncestor(st.xcodeRoot, p) {
 				rel, err := filepath.Rel(strings.ToLower(st.xcodeRoot), strings.ToLower(paths.AbsReal(p)))
 				first := strings.Split(rel, string(filepath.Separator))[0]
-				if err != nil || strings.HasPrefix(strings.ToLower(first), "wt-") || strings.EqualFold(first, "CompilationCache.noindex") || strings.EqualFold(first, ".super-build") {
+				// An inode match through a volume alias can give a relative
+				// path starting with "..". Reject it rather than guessing the unit.
+				if err != nil || first == ".." || xcodeDataName(first) || strings.EqualFold(first, "CompilationCache.noindex") || strings.EqualFold(first, ".super-build") {
 					return nil, model.Errorf(model.CodeCacheLayout, "the %s folder overlaps an Xcode cache unit", kind).Steps("Choose separate folders")
 				}
 			}
@@ -142,7 +144,12 @@ func (s *Store) lockFile(k Kind, name string) string {
 	if s.userPaths[k] != "" || s.xcodeRoot != "" && (k == DerivedData || k == CAS) {
 		// Without case, because most Mac volumes ignore it. Two folders that differ only in case
 		// then share a lock, which is safe.
-		sum := sha256.Sum256([]byte(strings.ToLower(paths.AbsReal(s.Path(k, name)))))
+		key := paths.AbsReal(s.Path(k, name))
+		if s.userPaths[k] == "" {
+			// The root may also be reached through a different volume alias.
+			key = filepath.Base(s.Path(k, name))
+		}
+		sum := sha256.Sum256([]byte(strings.ToLower(key)))
 		id = "path-" + hex.EncodeToString(sum[:8])
 	}
 	return filepath.Join(s.Root, string(locks), id+".lock")
@@ -178,7 +185,7 @@ func (s *Store) Ensure(k Kind, name, worktree string) (string, error) {
 	} else if err != nil {
 		return "", err
 	}
-	if info, err := os.Stat(path); err != nil || !info.IsDir() {
+	if info, err := os.Lstat(path); err != nil || !info.IsDir() {
 		return "", model.Errorf(model.CodeCacheLayout, "%s is not a folder", path).Steps("mv " + path + " " + path + ".old")
 	}
 	if u, err := s.inspect(k, name); err == nil && u.owned {
@@ -295,6 +302,12 @@ func (s *Store) inspect(k Kind, name string) (unit, error) {
 	return u, nil
 }
 
+// Platform discovery also gives xcodebuild a DerivedData folder.
+func xcodeDataName(name string) bool {
+	name = strings.ToLower(name)
+	return strings.HasPrefix(name, "wt-") || strings.HasPrefix(name, "probe-")
+}
+
 // list returns all folders of one kind, sorted by name.
 func (s *Store) list(k Kind) []unit {
 	if p := s.userPaths[k]; p != "" && k != HostTools {
@@ -312,7 +325,7 @@ func (s *Store) list(k Kind) []unit {
 	entries, _ := os.ReadDir(s.base(k))
 	var out []unit
 	for _, e := range entries {
-		if s.xcodeRoot != "" && k == DerivedData && !strings.HasPrefix(e.Name(), "wt-") {
+		if s.xcodeRoot != "" && k == DerivedData && !xcodeDataName(e.Name()) {
 			continue
 		}
 		if strings.HasPrefix(e.Name(), ".") || (!e.IsDir() && e.Type()&fs.ModeSymlink == 0) {
@@ -393,4 +406,47 @@ func (s *Store) NewLog(name, worktree, label string, now time.Time) (string, err
 		return "", err
 	}
 	return filepath.Join(dir, fmt.Sprintf("%s-%s-%s.log", now.UTC().Format("20060102T150405Z"), label, rand.Text()[:6])), nil
+}
+
+// XcodeUnit reserves the short name for one worktree, project and platform.
+// Keep the binding next to the locks so deleting DerivedData cannot change
+// which project a later app-path or test-without-building call sees.
+func (s *Store) XcodeUnit(preferred, unique string, dry bool) (string, error) {
+	if s.xcodeRoot == "" || s.userPaths[DerivedData] != "" {
+		return unique, nil
+	}
+	if !dry {
+		lock, err := s.LockMachine("xcode-names", "Xcode folder assignment", 5*time.Second)
+		if err != nil {
+			return "", err
+		}
+		defer lock.Release()
+	}
+	for _, name := range []string{preferred, unique} {
+		binding := s.lockFile(DerivedData, name) + ".target"
+		data, err := os.ReadFile(binding)
+		switch {
+		case errors.Is(err, fs.ErrNotExist):
+			if !dry {
+				f, err := os.OpenFile(binding, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+				if err != nil {
+					return "", err
+				}
+				_, err = f.WriteString(unique)
+				closeErr := f.Close()
+				if err != nil {
+					return "", err
+				}
+				if closeErr != nil {
+					return "", closeErr
+				}
+			}
+			return name, nil
+		case err != nil:
+			return "", err
+		case string(data) == unique:
+			return name, nil
+		}
+	}
+	return "", model.Errorf(model.CodeCacheLayout, "both Xcode folder names are already in use for %s", preferred).Steps("Set SUPER_BUILD_DERIVED_DATA to a dedicated folder")
 }
