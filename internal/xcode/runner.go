@@ -18,6 +18,7 @@ import (
 	"github.com/MikeChongCan/super-build/internal/logparse"
 	"github.com/MikeChongCan/super-build/internal/model"
 	"github.com/MikeChongCan/super-build/internal/proc"
+	"github.com/MikeChongCan/super-build/internal/slots"
 )
 
 // AppLauncher starts a built app. The device package has the real one.
@@ -56,7 +57,8 @@ type RunRequest struct {
 	LogPath       string
 	DryRun        bool
 	ExtraArgs     []string
-	Timeout       time.Duration
+	Timeout       time.Duration // for the work, without the time in the line for a slot
+	WaitTimeout   time.Duration // for the line; 0: no limit
 
 	// For the action run.
 	AppPath       string
@@ -97,6 +99,9 @@ func (r RunRequest) builds() bool {
 	return false
 }
 
+// needsSlot reports whether the action compiles or runs tests, which can use the whole Mac.
+func (r RunRequest) needsSlot() bool { return r.builds() || r.Action == "test-without-building" }
+
 // run is the state of one command.
 type run struct {
 	env      *Env
@@ -112,6 +117,7 @@ type run struct {
 	remarks     bool
 	cmd         command
 	childEnv    []string // environment of xcodebuild
+	slot        *slots.Slot
 }
 
 // Execute runs one xcodebuild action. Progress lines go to progress, and everything else is in the result.
@@ -119,8 +125,6 @@ func Execute(ctx context.Context, env *Env, req RunRequest, progress io.Writer) 
 	start := time.Now()
 	r := &run{env: env, req: req, progress: progress, res: model.NewResult("xcode_" + strings.ReplaceAll(req.Action, "-", "_"))}
 	r.res.Timing = &model.TimingInfo{StartedAt: start.Format(time.RFC3339), PhasesMS: map[string]int64{}}
-	ctx, cancel := WithTimeLimit(ctx, "xcode "+req.Action, req.Timeout)
-	defer cancel()
 	if err := r.execute(ctx, start); err != nil {
 		r.res.Fail(err)
 	}
@@ -164,12 +168,15 @@ func (r *run) execute(ctx context.Context, start time.Time) error {
 	if err := r.req.validate(); err != nil {
 		return err
 	}
-	if err := r.prepare(ctx); err != nil {
+	limited, cancel := r.limit(ctx)
+	defer cancel()
+	if err := r.prepare(limited); err != nil {
 		return err
 	}
 	if r.req.DryRun {
-		return r.dryRun(ctx)
+		return r.dryRun(limited)
 	}
+	// Before the slot: a second build in this worktree fails now, and not after a long time in line.
 	lock, err := r.env.Store.Lock(cache.DerivedData, r.unit, r.env.Settings.LockWait)
 	if err != nil {
 		return err
@@ -180,9 +187,28 @@ func (r *run) execute(ctx context.Context, start time.Time) error {
 		if _, err := r.env.Store.Ensure(cache.DerivedData, r.unit, r.env.RepoRoot); err != nil {
 			return err
 		}
-		return r.appPath(ctx)
+		return r.appPath(limited)
 	}
-	return r.build(ctx, start)
+	if r.req.needsSlot() {
+		waiting := time.Now()
+		r.slot, err = r.env.TakeSlot(ctx, "xcode "+r.req.Action, r.req.WaitTimeout, r.progress)
+		if err != nil {
+			r.res.Timing.WaitedMS = time.Since(waiting).Milliseconds()
+			return err
+		}
+		defer r.slot.Release()
+		if r.slot != nil {
+			r.res.Timing.WaitedMS = r.slot.Waited.Milliseconds()
+		}
+		r.childEnv = append(r.childEnv, r.slot.Env()...)
+		limited, cancel = r.limit(ctx) // the time limit starts here
+		defer cancel()
+	}
+	return r.build(limited, start)
+}
+
+func (r *run) limit(ctx context.Context) (context.Context, context.CancelFunc) {
+	return WithTimeLimit(ctx, "xcode "+r.req.Action, r.req.Timeout)
 }
 
 // prepare finds the Xcode, the target and all paths. It changes nothing except the platform record.
@@ -401,8 +427,9 @@ func (r *run) graph(ctx context.Context, log io.Writer) (packageGraph, error) {
 	start := time.Now()
 	r.say("resolving Swift packages")
 	args := append(baseArgs(r.target, r.derivedData), "-resolvePackageDependencies")
+	name, args := r.slot.Command(r.sel.Xcodebuild(), args)
 	res, err := proc.Run(ctx, proc.RunOptions{
-		Name: r.sel.Xcodebuild(), Args: args, Dir: r.env.RepoRoot, Env: r.childEnv, Stdout: log, Stderr: log,
+		Name: name, Args: args, Dir: r.env.RepoRoot, Env: r.childEnv, Stdout: log, Stderr: log,
 	})
 	r.res.Timing.PhasesMS["resolve"] = time.Since(start).Milliseconds()
 	if err != nil || res.TimedOut {
@@ -575,6 +602,7 @@ func (r *run) build(ctx context.Context, start time.Time) error {
 		return err
 	}
 	if r.req.Action == "run" {
+		r.slot.Release() // an app that only runs needs no slot
 		return r.launch(ctx)
 	}
 	return nil
@@ -582,6 +610,7 @@ func (r *run) build(ctx context.Context, start time.Time) error {
 
 func (r *run) xcodebuild(ctx context.Context, logFile *os.File) error {
 	argv := r.cmd.argv()
+	name, args := r.slot.Command(argv[0], argv[1:])
 	parser := logparse.New(logparse.Options{
 		RepoRoot: r.env.RepoRoot, DerivedData: r.derivedData, TailLines: r.env.Settings.TailLines,
 		RemarksEnabled: r.remarks,
@@ -589,7 +618,7 @@ func (r *run) xcodebuild(ctx context.Context, logFile *os.File) error {
 	start := time.Now()
 	r.say("xcodebuild %s, scheme %s", r.cmd.action, r.target.Scheme)
 	res, runErr, logErr := logparse.Run(ctx, parser, logFile, proc.RunOptions{
-		Name: argv[0], Args: argv[1:], Dir: r.env.RepoRoot, Env: r.childEnv,
+		Name: name, Args: args, Dir: r.env.RepoRoot, Env: r.childEnv,
 	})
 	r.res.Timing.PhasesMS["xcodebuild"] = time.Since(start).Milliseconds()
 	parser.ApplyToResult(r.res, res.ExitCode)

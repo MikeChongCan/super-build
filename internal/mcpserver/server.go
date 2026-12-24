@@ -190,12 +190,13 @@ func (h *Host) runChild(ctx context.Context, req *mcp.CallToolRequest, operation
 		h.syncMu.Unlock()
 	}()
 
+	var stdout bytes.Buffer
+	stderr := &childStderr{}
 	if token := req.Params.GetProgressToken(); token != nil {
-		go h.sendProgress(runCtx, req.Session, token, operation)
+		go h.sendProgress(runCtx, req.Session, token, operation, stderr)
 	}
-	var stdout, stderr bytes.Buffer
 	run, err := proc.Run(runCtx, proc.RunOptions{
-		Name: h.binary.path, Args: argv, Env: h.childEnv, Stdout: &stdout, Stderr: &stderr, SignalChildOnly: true,
+		Name: h.binary.path, Args: argv, Env: h.childEnv, Stdout: &stdout, Stderr: stderr, SignalChildOnly: true,
 	})
 	if err == nil && run.ExitCode != 0 {
 		err = fmt.Errorf("exit status %d", run.ExitCode)
@@ -208,7 +209,7 @@ func (h *Host) runChild(ctx context.Context, req *mcp.CallToolRequest, operation
 	return toolResult(res, !res.OK)
 }
 
-func (h *Host) sendProgress(ctx context.Context, session *mcp.ServerSession, token any, operation string) {
+func (h *Host) sendProgress(ctx context.Context, session *mcp.ServerSession, token any, operation string, stderr *childStderr) {
 	start := time.Now()
 	ticker := time.NewTicker(h.progressInterval)
 	defer ticker.Stop()
@@ -218,8 +219,12 @@ func (h *Host) sendProgress(ctx context.Context, session *mcp.ServerSession, tok
 			return
 		case <-ticker.C:
 			seconds := time.Since(start).Seconds()
+			message := fmt.Sprintf("%s runs for %.0f s", operation, seconds)
+			if last := stderr.progress(); last != "" {
+				message += ": " + last
+			}
 			_ = session.NotifyProgress(ctx, &mcp.ProgressNotificationParams{
-				ProgressToken: token, Progress: seconds, Message: fmt.Sprintf("%s runs for %.0f s", operation, seconds),
+				ProgressToken: token, Progress: seconds, Message: message,
 			})
 		}
 	}

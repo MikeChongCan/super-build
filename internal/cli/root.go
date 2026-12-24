@@ -37,10 +37,11 @@ type app struct {
 	stdout io.Writer
 	stderr io.Writer
 
-	format  string
-	asJSON  bool
-	repo    string
-	timeout string
+	format      string
+	asJSON      bool
+	repo        string
+	timeout     string
+	waitTimeout string
 
 	exitCode int
 }
@@ -75,7 +76,8 @@ Agents: run "super-build skill" for the workflow and "super-build schema" for al
 	f.StringVar(&a.format, "format", "", "output format: text or json (default: text on a terminal, else json)")
 	f.BoolVar(&a.asJSON, "json", false, "same as --format json")
 	f.StringVar(&a.repo, "repo", "", "folder in the git worktree to use (default: current folder)")
-	f.StringVar(&a.timeout, "timeout", "", "stop the build or test after this time: 20m, 120s or 120")
+	f.StringVar(&a.timeout, "timeout", "", "stop the build or test after this time: 20m, 120s or 120; the time in the line for a build slot does not count")
+	f.StringVar(&a.waitTimeout, "wait-timeout", "", "give up when no build slot is free after this time (default: no limit)")
 	root.PersistentPreRunE = func(*cobra.Command, []string) error {
 		if a.format != "" && a.format != "text" && a.format != "json" {
 			return fmt.Errorf("--format %q is not text or json", a.format)

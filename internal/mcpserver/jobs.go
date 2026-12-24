@@ -11,6 +11,7 @@ import (
 	"maps"
 	"os/exec"
 	"slices"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -31,6 +32,7 @@ type managedJob struct {
 	cancel      context.CancelFunc
 	result      *model.Result
 	errMsg      string
+	stderr      *childStderr
 	done        chan struct{}
 }
 
@@ -50,8 +52,38 @@ func (j *managedJob) snapshot() model.JobSnapshot {
 		snap.DurationMS = j.finishedAt.Sub(j.startedAt).Milliseconds()
 	} else {
 		snap.DurationMS = time.Since(j.startedAt).Milliseconds()
+		snap.Progress = j.stderr.progress()
 	}
 	return snap
+}
+
+// childStderr keeps the stderr of a child, and can be read while the child runs.
+type childStderr struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (c *childStderr) Write(p []byte) (int, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.buf.Write(p)
+}
+
+func (c *childStderr) Bytes() []byte {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return bytes.Clone(c.buf.Bytes())
+}
+
+// progress returns the last complete progress line of the CLI.
+func (c *childStderr) progress() string {
+	lines := strings.Split(string(c.Bytes()), "\n")
+	for _, line := range slices.Backward(lines[:len(lines)-1]) {
+		if text, ok := strings.CutPrefix(line, "super-build: "); ok {
+			return text
+		}
+	}
+	return ""
 }
 
 type JobManager struct {
@@ -86,9 +118,10 @@ func (jm *JobManager) Start(tool, execPath string, argv []string, env []string) 
 	}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 
-	var stdout, stderr bytes.Buffer
+	var stdout bytes.Buffer
+	stderr := &childStderr{}
 	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
+	cmd.Stderr = stderr
 
 	if err := cmd.Start(); err != nil {
 		cancel()
@@ -102,6 +135,7 @@ func (jm *JobManager) Start(tool, execPath string, argv []string, env []string) 
 		startedAt: time.Now(),
 		pid:       cmd.Process.Pid,
 		cancel:    cancel,
+		stderr:    stderr,
 		done:      make(chan struct{}),
 	}
 

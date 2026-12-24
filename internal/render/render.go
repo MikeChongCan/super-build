@@ -43,6 +43,10 @@ func Text(r *model.Result) string {
 				p.line("    fix: %s", c.Fix)
 			}
 		}
+		if s := r.Doctor.Slots; s != nil {
+			slotUses(p, "running", s.Running)
+			slotUses(p, "waiting", s.Waiting)
+		}
 	case r.Operation == "xcode_app_path" && r.OK:
 		return r.Paths.AppPath + "\n" // only the path, for use in $(…)
 	case r.Version != "":
@@ -141,7 +145,21 @@ func build(p *printer, r *model.Result) {
 		}
 	}
 	if r.Timing != nil && r.Paths != nil {
-		p.line("time: %.1f s", float64(r.Timing.DurationMS)/1000)
+		waited := ""
+		if ms := r.Timing.WaitedMS; ms > 0 {
+			waited = fmt.Sprintf(", %.1f s of it in line for a build slot", float64(ms)/1000)
+		}
+		p.line("time: %.1f s%s", float64(r.Timing.DurationMS)/1000, waited)
+	}
+}
+
+func slotUses(p *printer, state string, uses []model.SlotUse) {
+	for _, u := range uses {
+		ci := ""
+		if u.CI {
+			ci = ", CI"
+		}
+		p.line("  %s: %s in %s (pid %d, since %s%s)", state, u.Command, u.Project, u.PID, u.Since, ci)
 	}
 }
 

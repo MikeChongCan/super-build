@@ -16,6 +16,7 @@ import (
 	"github.com/MikeChongCan/super-build/internal/cache"
 	"github.com/MikeChongCan/super-build/internal/config"
 	"github.com/MikeChongCan/super-build/internal/model"
+	"github.com/MikeChongCan/super-build/internal/slots"
 )
 
 func TestExactCacheLimit(t *testing.T) {
@@ -552,5 +553,37 @@ func TestBuildCleansInTheBackground(t *testing.T) {
 	time.Sleep(500 * time.Millisecond)
 	if exists(log) {
 		t.Error("a second cleanup started right after the first")
+	}
+}
+
+// The build has a slot, and the app that it starts does not need one.
+func TestRunGivesTheSlotBack(t *testing.T) {
+	f := newFixture(t, `echo "$SUPER_BUILD_SLOT|$TEST_RUNNER_SUPER_BUILD_SLOT" > "$TRACE.slot"`)
+	f.env.Settings.MaxBuilds, f.env.Settings.SlotsDir = 1, filepath.Join(f.tmp, "slots")
+	write(t, filepath.Join(f.tmp, "products", "App.app", "x"), "")
+	started := false
+	r := f.run(RunRequest{Action: "run", Launcher: func(ctx context.Context, _ LaunchRequest) (*model.RunInfo, error) {
+		started = true
+		s, err := slots.Status(ctx, f.env.Settings.SlotsDir, 1)
+		if err != nil || len(s.Running) != 0 {
+			t.Errorf("the slot is still in use: %+v, %v", s, err)
+		}
+		return &model.RunInfo{}, nil
+	}})
+	if !r.OK || !started {
+		t.Fatalf("%+v", r)
+	}
+	data, _ := os.ReadFile(f.trace + ".slot")
+	if want := f.env.RepoRoot + "|" + f.env.RepoRoot + "\n"; string(data) != want {
+		t.Errorf("the build has the variables %q, want %q", data, want)
+	}
+}
+
+func TestActionsWithASlot(t *testing.T) {
+	want := map[string]bool{"build": true, "test": true, "build-for-testing": true, "test-without-building": true, "run": true}
+	for _, action := range Actions {
+		if got := (RunRequest{Action: action}).needsSlot(); got != want[action] {
+			t.Errorf("%s: %v", action, got)
+		}
 	}
 }
