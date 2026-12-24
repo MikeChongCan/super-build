@@ -81,14 +81,29 @@ agent 能用命令行时，请用命令行。不能用命令行的 agent 可以�
 
 这是一个带一个远程宏包的小 app，两个 worktree 的源码相同，SwiftPM 已经下载过依赖包。时间每次不同：另一次运行中 B 用了 16.4 秒。在很忙的 Mac 上（平均负载高于 70），两次构建都用了约 21 秒：命中率仍是 100 %，但这个小项目本来就没有多少编译工作可省。你的项目会有不同的数字。
 
-同一个脚本还证明：本地宏不同的两个 worktree 并行构建时各用各的宏；文件夹同名的 worktree 使用不同的 DerivedData；`cache clean` 不会删除不是 super-build 创建的文件夹。
+同一个脚本还证明：本地宏不同的两个 worktree 并行构建时各用各的宏；文件夹同名的 worktree 使用不同的 DerivedData；`cache clean` 不会删除不是 super-build 创建的文件夹；super-build 被杀死后，`xcodebuild` 仍占用构建名额，它结束后名额立即释放。
 
 ## 原理
 
 1. 所有 worktree 共用一个编译缓存，各有自己的 DerivedData。
 2. 在编译器看来，worktree 的路径是 `/^wt`，DerivedData 的路径是 `/^dd`。结果里显示真实路径。
 3. 只有全部宏和插件都来自锁定版本的远程包、这些包的目录里没有改动或多余的文件、而且构建设置和参数都确认安全时，才在 worktree 之间共享它们的二进制。本地包里有宏或插件，或者有任何不确定的地方，就留在各自的 worktree 里。`host_tools.reason` 说明原因。
-4. 同一个 worktree 同时只能有一个构建，第二个等 3 秒后以退出码 75 结束。不同 worktree 可以并行。
+4. 同一个 worktree 同时只能有一个构建，第二个等 3 秒后以退出码 75 结束。不同 worktree 可以并行，但受下一条的上限约束。
+5. 一台 Mac 同时只运行少数几个构建，其他的排队。见[一台 Mac 上的多个构建](#一台-mac-上的多个构建)。
+
+## 一台 Mac 上的多个构建
+
+一个构建就会为每个核心启动一个编译器。很多 agent 和 CI 任务同时构建时，每个构建都会变慢，测试也会只因为超时而失败。所以 super-build 对同一个用户同时只运行少数几个构建，其他的排队等待。
+
+- **哪些算构建：** `xcode build`、`test`、`build-for-testing`、`test-without-building`、`xcode run`（到 app 启动为止）、`spm build` 和 `spm test`。不通过 super-build 的构建不计入。
+- **数量：** 每 8 个核心、每 16 GB 内存各算一个，取两者中较小的，至少 1 个。18 核、128 GB 的 Mac 运行 2 个。这是保守的估计，不是实测结果。可以用用户配置里的 `max_parallel` 或环境变量 `SUPER_BUILD_MAX_PARALLEL` 修改，`0` 表示不限制。
+- **顺序：** 先到先得。CI 任务（设置了 `CI`、`GITLAB_CI` 或 `GITHUB_ACTIONS`）排在比它早到不超过 10 分钟的其他构建前面，但不会超过更早的构建，所以不断到来的 CI 任务不会让一个构建永远等下去。
+- **等待时会说明：** 立刻在 stderr 输出一行，之后每 20 秒一行：排在第几位、等了多久、正在运行哪些构建。结果里的 `timing.waited_ms` 是排队时间。`super-build doctor` 显示所有正在运行和等待的构建。
+- **时间限制：** `--timeout` 从拿到名额时开始计算。`--wait-timeout 30m` 限制排队时间，超过后以错误 `slot_timeout` 和退出码 75 结束。
+- **构建被杀死时：** 名额是 `xcodebuild` 或 `swift` 进程持有的内核锁，进程结束就自动释放，不需要清理。如果只有 super-build 被杀死，名额会一直占用到构建结束。比构建活得更久的辅助进程不会占用名额。
+- **构建里的构建**（例如在脚本阶段里）使用外层构建的名额。
+
+锁文件在 `~/Library/Application Support/super-build/slots`，与缓存目录的设置无关。`SUPER_BUILD_SLOTS_DIR` 可以指定其他文件夹，只有使用同一个文件夹的构建才共用一个上限。文件夹不能用时，super-build 会给出警告，然后不受限制地构建。
 
 ## 限制
 
@@ -104,11 +119,11 @@ agent 能用命令行时，请用命令行。不能用命令行的 agent 可以�
 
 `build_settings` 里只有不涉及文件的设置（例如 `SWIFT_VERSION`、`SWIFT_ACTIVE_COMPILATION_CONDITIONS`、`MARKETING_VERSION`、签名设置）并且是普通值时，宏和插件的二进制才会共享。其他设置，包括自定义名字的设置，以及带路径、`$`、`@` 或 `{{worktree}}` 的值也能用，但就不再共享；请把它们写到 Xcode 的 target 里。super-build 每次构建都会传入 `SUPER_BUILD_WORKTREE`（worktree 的路径）：在 `Info.plist` 或 target 的设置里写 `$(SUPER_BUILD_WORKTREE)`，共享不受影响。
 
-`~/.config/super-build/config.toml` 放你自己的磁盘上限（`[cache]`）和信任选项（`[trust]`）。项目配置不能设置这两项。优先级：命令行参数，`SUPER_BUILD_` 环境变量，用户配置，默认值。`super-build schema` 以 JSON 输出全部命令、参数、配置和错误码。
+`~/.config/super-build/config.toml` 放你自己的磁盘上限（`[cache]`）、同时构建的数量（`[builds]`）和信任选项（`[trust]`）。项目配置不能设置这三项。优先级：命令行参数，`SUPER_BUILD_` 环境变量，用户配置，默认值。`super-build schema` 以 JSON 输出全部命令、参数、配置和错误码。
 
 ## 删除规则
 
-默认情况下，所有数据都在 `~/Library/Caches/super-build`，构建结束时会在后台清理旧文件夹，最多每 6 小时一次；只有可用空间低于 `min_free_gb` 时，才会在构建前先清理并等待完成。先用 `super-build cache clean --dry-run` 查看计划。只有同时满足这些条件才会删除：在缓存目录里；由 super-build 创建并有标记文件；不是符号链接，而且仍是刚才检查的那个文件夹；没有构建在使用，检查之后也没有构建用过。通过 `SUPER_BUILD_DERIVED_DATA` 等变量指定的自管文件夹不会被删除。默认配置不会修改 `~/Library/Developer`。
+默认情况下，所有构建数据都在 `~/Library/Caches/super-build`，构建结束时会在后台清理旧文件夹，最多每 6 小时一次；只有可用空间低于 `min_free_gb` 时，才会在构建前先清理并等待完成。先用 `super-build cache clean --dry-run` 查看计划。只有同时满足这些条件才会删除：在缓存目录里；由 super-build 创建并有标记文件；不是符号链接，而且仍是刚才检查的那个文件夹；没有构建在使用，检查之后也没有构建用过。通过 `SUPER_BUILD_DERIVED_DATA` 等变量指定的自管文件夹不会被删除。默认配置不会修改 `~/Library/Developer`。
 
 要沿用 Xcode 的目录结构，可将 `SUPER_BUILD_XCODE_CACHE_ROOT` 设为 `wt-<克隆目录名>` 和 `CompilationCache.noindex` 的父目录。iOS 会加上 `-ios` 后缀。若其他克隆、项目或平台已使用该名称，或名称含有 `A-Z a-z 0-9 . _ -` 以外的字符，super-build 会使用带哈希后缀的 ASCII 短名称。此设置优先于 `SUPER_BUILD_CACHE_ROOT`，锁和日志存放在该目录下的 `.super-build` 中。新建的缓存目录适用上述清理规则。已有的无标记目录会保留。
 

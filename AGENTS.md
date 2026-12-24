@@ -28,6 +28,7 @@ Also run `shellcheck install.sh scripts/*.sh` after a change of a script, and `a
 | `internal/xcode` | Project discovery, build settings, host tools, `xcodebuild` |
 | `internal/spm` | `swift build` and `swift test` |
 | `internal/cache` | Cache folders, locks, deletion |
+| `internal/slots` | Limit for builds at the same time, and the line for it |
 | `internal/logparse` | Parser for the output of `xcodebuild` and `swift` |
 | `internal/device` | Start and stop apps on a Mac, simulator or device |
 | `internal/skill` | `skill install` |
@@ -43,6 +44,7 @@ Also run `shellcheck install.sh scripts/*.sh` after a change of a script, and `a
 - Read settings only in `internal/config`. Trust options and cache limits never come from the project config.
 - All deletion goes through `remove` in `internal/cache/delete.go`. Do not call `os.RemoveAll` on a cache folder in another place.
 - Host tools are isolated when anything is unknown. Share them only with a proof, and say the reason. A wrong shared macro makes wrong code without an error.
+- A command that compiles or runs tests takes a slot, and starts the build with `Slot.Command`. Then the build itself holds the lock, also when super-build is killed.
 - Every `xcodebuild` call has `-scheme` and `-derivedDataPath`. Without them it writes into `~/Library/Developer`.
 - Comments say why, not what. No names, private paths or device ids in code, tests or logs. Use `/Users/USER` and `com.example`.
 - Documents use short, plain sentences. Claim only what `scripts/e2e.sh` or a test measured.
