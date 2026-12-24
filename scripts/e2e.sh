@@ -154,9 +154,19 @@ version = 1
 [schemes.RemoteMacroApp]
 prefix_mapping = false
 T
+old=$work/cache/dd/old
+mkdir -p "$old"
+echo '{"tool":"super-build","kind":"dd","name":"old","worktree":""}' >"$old/.super-build-owner"
+touch -t 202001010000 "$old/.super-build-owner"
+export SUPER_BUILD_AUTOCLEAN=true SUPER_BUILD_MIN_FREE_GB=0
 run "$work/unmapped.json" "$remote/a/app" xcode test || fail "the #filePath test failed with prefix_mapping = false"
+export SUPER_BUILD_AUTOCLEAN=false
+unset SUPER_BUILD_MIN_FREE_GB
 [ "$(field "$work/unmapped.json" summary.tests_passed)" -ge 1 ] || fail "no test ran"
 pass "with prefix_mapping = false the test passes"
+for _ in $(seq 100); do [ -e "$old" ] || break; sleep 0.2; done
+[ ! -e "$old" ] || fail "the build did not start the cleanup in the background"
+pass "the build started the cleanup in the background"
 
 echo "6. cache clean deletes only folders that super-build created"
 mkdir -p "$work/cache/dd/not-ours"

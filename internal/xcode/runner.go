@@ -460,7 +460,7 @@ func (r *run) dryRun(ctx context.Context) error {
 		r.useHostTools(key)
 	}
 	r.res.DryRun = &model.DryRunInfo{Command: r.cmd.argv()}
-	if r.cleans() {
+	if r.cleansNow() {
 		plan, err := r.env.Store.Prune(cache.PruneOptions{Limits: r.env.Settings.Limits, DryRun: true})
 		if err != nil {
 			return err
@@ -472,6 +472,20 @@ func (r *run) dryRun(ctx context.Context) error {
 }
 
 func (r *run) cleans() bool { return r.env.Settings.AutoClean && r.req.builds() }
+
+// cleansNow says if the build has to make space first. Every other cleanup can wait: it measures all
+// folders, which takes minutes on a slow disk.
+func (r *run) cleansNow() bool { return r.cleans() && r.env.Store.LowDisk(r.env.Settings.Limits) }
+
+// cleanLater starts the routine cleanup in its own process, which goes on after this one ends.
+func (r *run) cleanLater() {
+	if !r.cleans() || r.env.Self == "" || !r.env.Store.PruneDue(time.Now()) {
+		return
+	}
+	if err := proc.StartDetached(r.env.Self, "cache", "clean", "--if-due"); err != nil {
+		r.say("the cleanup did not start: %v", err)
+	}
+}
 
 // sharedWait is how long to wait for a folder that many builds use. Others hold it exclusively
 // only for a moment, so a few seconds are enough even when the user asked for no wait.
@@ -485,7 +499,9 @@ func (r *run) say(format string, args ...any) {
 // cleanup comes before the shared locks, because it cannot delete what this process holds.
 func (r *run) build(ctx context.Context, start time.Time) error {
 	store := r.env.Store
-	if r.cleans() {
+	// After the build, so that both do not use the disk at the same time.
+	defer r.cleanLater()
+	if r.cleansNow() {
 		rep, err := store.Prune(cache.PruneOptions{Limits: r.env.Settings.Limits})
 		if err != nil {
 			return err

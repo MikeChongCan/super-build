@@ -2,6 +2,8 @@ package cli
 
 import (
 	"os"
+	"os/signal"
+	"syscall"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -35,7 +37,7 @@ func (a *app) cacheCmd() *cobra.Command {
 		}),
 	})
 
-	var dryRun, ensureCAS bool
+	var dryRun, ensureCAS, ifDue bool
 	limits := []struct {
 		flag, usage string
 		value       int
@@ -52,11 +54,17 @@ func (a *app) cacheCmd() *cobra.Command {
 		Long: `Delete old cache folders that super-build created.
 
 It never deletes a folder that it did not create, a folder that a build uses, or a folder that you
-chose with an environment variable. Builds run the same cleanup by themselves.`,
+chose with an environment variable. A build starts the same cleanup in the background when it ends,
+at most every 6 hours. Only when the disk is low, the build cleans first and waits for it.`,
 		RunE: a.work("cache_clean", func(c *cobra.Command, _ []string) (*model.Result, error) {
 			s, store, err := open()
 			if err != nil {
 				return nil, err
+			}
+			if ifDue {
+				// Nobody waits for the result, so a signal can stop the scan at once. The next cleanup
+				// removes what this one leaves in the trash.
+				signal.Reset(os.Interrupt, syscall.SIGTERM)
 			}
 			for _, l := range limits {
 				if !c.Flags().Changed(l.flag) {
@@ -67,7 +75,7 @@ chose with an environment variable. Builds run the same cleanup by themselves.`,
 				}
 				*l.field(&s.Limits) = l.value
 			}
-			rep, err := store.Prune(cache.PruneOptions{Limits: s.Limits, DryRun: dryRun, Force: true})
+			rep, err := store.Prune(cache.PruneOptions{Limits: s.Limits, DryRun: dryRun, Force: !ifDue})
 			if err != nil {
 				return nil, err
 			}
@@ -88,6 +96,7 @@ chose with an environment variable. Builds run the same cleanup by themselves.`,
 		}),
 	}
 	clean.Flags().BoolVar(&ensureCAS, "ensure-cas-dir", false, "create the compilation cache after cleanup unless this is a dry run")
+	clean.Flags().BoolVar(&ifDue, "if-due", false, "do nothing when the last cleanup was less than 6 hours ago and the disk is not low")
 	clean.Flags().BoolVar(&dryRun, "dry-run", false, "show what would be deleted, and delete nothing")
 	for i := range limits {
 		clean.Flags().IntVar(&limits[i].value, limits[i].flag, 0, limits[i].usage+" (default: the user config; 0 = no limit)")

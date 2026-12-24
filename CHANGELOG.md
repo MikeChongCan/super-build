@@ -7,6 +7,8 @@ All important changes are in this file. The format is [Keep a Changelog](https:/
 ### Changed
 
 - Cleanup deletes the folders of a deleted worktree one day after their last use. Before, they stayed until `max_idle_days`, or until the disk or the total size reached its limit. With `max_idle_days = 0` nothing changes.
+- Builds do not wait for the routine cleanup anymore. It starts in the background with a low priority when a build ends. A build cleans first only when the disk has less than `min_free_gb`, and only then `xcode build --dry-run` shows a `prune_plan`.
+- `cache clean --if-due` does nothing when the last cleanup was less than 6 hours ago and the disk is not low.
 
 ### Fixed
 

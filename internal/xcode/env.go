@@ -20,6 +20,8 @@ type Env struct {
 	Store    *cache.Store
 	RepoRoot string // real path of the worktree
 	Project  *config.Project
+	// Self is the super-build binary for the cleanup in the background. Empty: no such cleanup.
+	Self string
 }
 
 // LoadMachine reads only the machine settings. Commands that work outside a repository use it.
