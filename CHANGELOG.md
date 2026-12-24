@@ -4,6 +4,8 @@ All important changes are in this file. The format is [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-24
+
 ### Changed
 
 - Cleanup deletes the folders of a deleted worktree one day after their last use. Before, they stayed until `max_idle_days`, or until the disk or the total size reached its limit. With `max_idle_days = 0` nothing changes.
