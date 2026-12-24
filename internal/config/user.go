@@ -24,7 +24,7 @@ type UserCache struct {
 	HostToolsMaxGB *int `toml:"host_tools_max_gb" json:"host_tools_max_gb,omitempty" jsonschema:"Delete the least recently used shared host tools above this size. Default 10. 0 = no limit"`
 	MaxTotalGB     *int `toml:"max_total_gb" json:"max_total_gb,omitempty" jsonschema:"Delete the least recently used DerivedData above this total. Default 200. 0 = no limit"`
 	MinFreeGB      *int `toml:"min_free_gb" json:"min_free_gb,omitempty" jsonschema:"Delete cache folders when the disk has less free space. Default 40. 0 = no limit"`
-	MaxIdleDays    *int `toml:"max_idle_days" json:"max_idle_days,omitempty" jsonschema:"Delete cache folders that were not used for this many days. Default 14. 0 = no limit"`
+	MaxIdleDays    *int `toml:"max_idle_days" json:"max_idle_days,omitempty" jsonschema:"Delete cache folders that were not used for this many days, or for one day when their worktree is deleted. Default 14. 0 = no limit"`
 }
 
 type UserTrust struct {

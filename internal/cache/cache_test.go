@@ -506,6 +506,69 @@ func TestPlan(t *testing.T) {
 	}
 }
 
+func TestPlanOrphans(t *testing.T) {
+	now := time.Now()
+	c := func(name string, idle time.Duration, orphan bool) candidate {
+		return candidate{unit{path: name, bytes: gib, lastUsed: now.Add(-idle)}, orphan}
+	}
+	all := []candidate{c("fresh", 23*time.Hour, true), c("gone", 25*time.Hour, true), c("in use", 25*time.Hour, false)}
+	if got := plan(all, 0, 0, 0, 0, 14*24*time.Hour, now); len(got) != 1 || got[0].path != "gone" || got[0].reason != "orphaned" {
+		t.Errorf("%+v", got)
+	}
+	if got := plan(all, 0, 0, 0, 0, 0, now); len(got) != 0 {
+		t.Errorf("no limit for the idle time: %+v", got)
+	}
+}
+
+func TestWorktreeGone(t *testing.T) {
+	volumes := t.TempDir() // like /Volumes, but no disk is mounted here
+	repos := t.TempDir()
+	if err := os.Mkdir(filepath.Join(volumes, "unmounted"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, worktree, volumes string
+		want                    bool
+	}{
+		{"unknown worktree", "", volumes, false},
+		{"it exists", repos, volumes, false},
+		{"deleted", filepath.Join(repos, "deleted"), volumes, true},
+		{"deleted with its parent", filepath.Join(repos, "no", "deleted"), volumes, true},
+		{"the disk is not connected", filepath.Join(volumes, "away", "repo"), volumes, false},
+		{"the disk itself is the worktree", filepath.Join(volumes, "away"), volumes, false},
+		{"an unmounted disk left its folder", filepath.Join(volumes, "unmounted", "repo"), volumes, false},
+		{"deleted on a mounted disk", "/dev/no-such-worktree", "/", true}, // /dev is always a mount point
+	} {
+		if got := worktreeGone(tc.worktree, tc.volumes); got != tc.want {
+			t.Errorf("%s: %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestPruneOrphans(t *testing.T) {
+	s := newStore(t, nil)
+	gone := filepath.Join(t.TempDir(), "deleted")
+	old := makeUnit(t, s, DerivedData, "old", gone, 25*time.Hour)
+	fresh := makeUnit(t, s, DerivedData, "fresh", gone, 23*time.Hour)
+	unplugged := makeUnit(t, s, DerivedData, "unplugged", "/Volumes/no-such-disk/repo", 25*time.Hour)
+	used := makeUnit(t, s, DerivedData, "used", gone, 25*time.Hour)
+	// The build of a worktree that somebody just deleted still runs.
+	holdInOtherProcess(t, s.lockFile(DerivedData, "used"))
+
+	rep, err := s.Prune(PruneOptions{Limits: config.Limits{MaxIdleDays: 14}})
+	if err != nil || len(rep.Actions) != 1 || rep.Actions[0].Path != old.path || rep.Actions[0].Reason != "orphaned" || exists(old.path) {
+		t.Errorf("%+v, %v", rep, err)
+	}
+	for _, u := range []unit{fresh, unplugged, used} {
+		if !exists(u.path) {
+			t.Errorf("%s was deleted", u.name)
+		}
+	}
+	if len(rep.Skipped) != 1 || rep.Skipped[0].Path != used.path || rep.Skipped[0].Reason != string(refuseLocked) {
+		t.Errorf("skipped: %+v", rep.Skipped)
+	}
+}
+
 func TestPrune(t *testing.T) {
 	s := newStore(t, nil)
 	old := makeUnit(t, s, DerivedData, "old", "", 30*24*time.Hour)

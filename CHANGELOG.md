@@ -4,6 +4,14 @@ All important changes are in this file. The format is [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+### Changed
+
+- Cleanup deletes the folders of a deleted worktree one day after their last use. Before, they stayed until `max_idle_days`, or until the disk or the total size reached its limit. With `max_idle_days = 0` nothing changes.
+
+### Fixed
+
+- A worktree on a disk that is not mounted no longer counts as deleted.
+
 ## [0.2.1] - 2026-12-16
 
 ### Fixed
