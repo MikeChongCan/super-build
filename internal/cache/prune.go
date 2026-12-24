@@ -22,7 +22,7 @@ const (
 	// CASName is the only compilation cache in the cas folder.
 	CASName = "compilation-cache"
 
-	scanInterval = 6 * time.Hour  // measuring every folder is slow, so builds do it only this often
+	scanInterval = 6 * time.Hour  // measuring every folder is slow, so builds start it only this often
 	recentUse    = 2 * time.Hour  // an app or debugger can still use a build that ended just now
 	orphanIdle   = 24 * time.Hour // a deleted worktree can come back, for example when somebody creates it again
 	staleNew     = time.Hour      // a new-* folder lives for milliseconds, so an old one is from a killed process
@@ -143,6 +143,19 @@ func (s *Store) Prune(opts PruneOptions) (*model.CleanReport, error) {
 	return p.rep, nil
 }
 
+func (s *Store) pruneStamp() string { return filepath.Join(s.Root, string(locks), "last-prune") }
+
+// PruneDue says if the last scan of all folders was long ago. It is cheap.
+func (s *Store) PruneDue(now time.Time) bool {
+	info, err := os.Lstat(s.pruneStamp())
+	return err != nil || now.Sub(info.ModTime()) >= scanInterval
+}
+
+// LowDisk says if the disk has less free space than the limit. It is cheap.
+func (s *Store) LowDisk(lim config.Limits) bool {
+	return lim.MinFreeGB > 0 && DiskFree(s.Root) < int64(lim.MinFreeGB)*gib
+}
+
 func (p *pruner) run() {
 	lim, now := p.opts.Limits, p.opts.Now
 	maxIdle := time.Duration(lim.MaxIdleDays) * 24 * time.Hour
@@ -155,9 +168,7 @@ func (p *pruner) run() {
 		p.remove(u, "leftover")
 	}
 
-	stamp := filepath.Join(p.Root, string(locks), "last-prune")
-	if info, err := os.Lstat(stamp); err == nil && !p.opts.Force && !p.opts.DryRun &&
-		now.Sub(info.ModTime()) < scanInterval && (minFree == 0 || p.rep.FreeBytes >= minFree) {
+	if !p.opts.Force && !p.opts.DryRun && !p.PruneDue(now) && (minFree == 0 || p.rep.FreeBytes >= minFree) {
 		return
 	}
 
@@ -192,7 +203,7 @@ func (p *pruner) run() {
 		p.rep.Warnings = append(p.rep.Warnings, fmt.Sprintf("low disk space: %d GB free on the volume of %s, min_free_gb is %d", p.rep.FreeBytes/gib, p.Root, lim.MinFreeGB))
 	}
 	if !p.opts.DryRun {
-		touch(stamp, now)
+		touch(p.pruneStamp(), now)
 	}
 }
 

@@ -488,3 +488,69 @@ func TestBuildHoldsTheSharedCache(t *testing.T) {
 		t.Errorf("%+v", r)
 	}
 }
+
+// Only a full disk makes a build wait for the cleanup. Otherwise it starts in the background.
+func TestBuildCleansInTheBackground(t *testing.T) {
+	f := newFixture(t, "exit 0")
+	log := filepath.Join(f.tmp, "self.log")
+	f.env.Self = filepath.Join(f.tmp, "self")
+	write(t, f.env.Self, "#!/bin/sh\nsleep 0.3\necho \"$PWD $SUPER_BUILD_CACHE_ROOT $*\" >>"+log+"\n")
+	started := func() string {
+		for deadline := time.Now().Add(5 * time.Second); !exists(log) && time.Now().Before(deadline); {
+			time.Sleep(10 * time.Millisecond)
+		}
+		data, _ := os.ReadFile(log)
+		_ = os.Remove(log)
+		return string(data)
+	}
+	old := func() string {
+		dir, err := f.env.Store.Ensure(cache.DerivedData, "old", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		then := time.Now().Add(-30 * 24 * time.Hour)
+		if err := os.Chtimes(filepath.Join(dir, ".super-build-owner"), then, then); err != nil {
+			t.Fatal(err)
+		}
+		return dir
+	}
+	build := func() {
+		t.Helper()
+		if r := f.run(RunRequest{Action: "build"}); !r.OK {
+			t.Fatalf("%+v", r)
+		}
+	}
+
+	t.Chdir(f.tmp)
+	t.Setenv("SUPER_BUILD_CACHE_ROOT", "cache") // relative
+	dir := old()
+	build() // AutoClean is off in the fixture
+	f.env.Settings.AutoClean = true
+	f.env.Settings.Limits = config.Limits{MaxIdleDays: 14}
+	if r := f.run(RunRequest{Action: "build", DryRun: true}); !r.OK || r.DryRun.PrunePlan != nil {
+		t.Errorf("dry run: %+v", r.DryRun)
+	}
+	if exists(log) {
+		t.Error("a cleanup started without need")
+	}
+	build()
+	if exists(log) {
+		t.Error("the build waited for the cleanup")
+	}
+	if got := started(); got != "/ "+filepath.Join(f.tmp, "cache")+" cache clean --if-due\n" {
+		t.Errorf("started %q", got)
+	}
+	if !exists(dir) {
+		t.Error("the build itself deleted a folder")
+	}
+
+	f.env.Settings.Limits.MinFreeGB = 1 << 30 // no disk has so much
+	build()
+	if exists(dir) {
+		t.Error("the build did not make space on a full disk")
+	}
+	time.Sleep(500 * time.Millisecond)
+	if exists(log) {
+		t.Error("a second cleanup started right after the first")
+	}
+}

@@ -173,7 +173,7 @@ Flags win over `SUPER_BUILD_` variables, then comes the user config, then the de
 
 ## What it deletes
 
-By default, everything is in `~/Library/Caches/super-build`. Builds clean old folders there. See the plan first with `super-build cache clean --dry-run`.
+By default, everything is in `~/Library/Caches/super-build`. A build starts the cleanup of old folders in the background when it ends, at most every 6 hours. Only when the disk has less than `min_free_gb`, the build cleans first and waits for it. See the plan first with `super-build cache clean --dry-run`.
 
 super-build deletes a folder only when all of this is true:
 

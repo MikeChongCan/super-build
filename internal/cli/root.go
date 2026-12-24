@@ -27,6 +27,8 @@ type Options struct {
 	RunMCP func(ctx context.Context) error
 	// StdoutIsTTY selects text as the default format. Agents and pipes get JSON.
 	StdoutIsTTY bool
+	// Self is the path of this binary. Builds start it again for the cleanup in the background.
+	Self string
 }
 
 type app struct {
@@ -156,7 +158,12 @@ func (a *app) env() (*xcode.Env, error) {
 	if err != nil {
 		return nil, err
 	}
-	return xcode.Load(s, a.repo)
+	env, err := xcode.Load(s, a.repo)
+	if err != nil {
+		return nil, err
+	}
+	env.Self = a.opts.Self
+	return env, nil
 }
 
 func (a *app) duration(flag, value string) (time.Duration, error) {

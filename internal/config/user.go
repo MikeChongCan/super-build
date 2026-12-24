@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -72,6 +73,7 @@ type EnvInfo struct {
 	Name        string `json:"name"`
 	Description string `json:"description"`
 	apply       func(s *Settings, v string) error
+	isPath      bool
 }
 
 func setInt(field func(*Settings) *int) func(*Settings, string) error {
@@ -96,48 +98,66 @@ func setBool(field func(*Settings) *bool) func(*Settings, string) error {
 	}
 }
 
-func setPath(field func(*Settings) *string) func(*Settings, string) error {
-	return func(s *Settings, v string) error {
+func envVar(name, description string, apply func(*Settings, string) error) EnvInfo {
+	return EnvInfo{Name: name, Description: description, apply: apply}
+}
+
+func pathVar(name, description string, field func(*Settings) *string) EnvInfo {
+	return EnvInfo{Name: name, Description: description, isPath: true, apply: func(s *Settings, v string) error {
 		*field(s) = paths.AbsReal(v)
 		return nil
-	}
+	}}
 }
 
 // EnvInfos is the complete list of environment variables. The order is the order of application.
 var EnvInfos = []EnvInfo{
-	{"SUPER_BUILD_CACHE_ROOT", "Cache folder. Default ~/Library/Caches/super-build", setPath(func(s *Settings) *string { return &s.CacheRoot })},
-	{"SUPER_BUILD_XCODE_CACHE_ROOT", "Xcode DerivedData root for worktree and compilation caches", setPath(func(s *Settings) *string { return &s.XcodeCacheRoot })},
-	{"SUPER_BUILD_DERIVED_DATA", "DerivedData folder that you manage. Never cleaned", setPath(func(s *Settings) *string { return &s.DerivedData })},
-	{"SUPER_BUILD_CAS_PATH", "Compilation cache folder that you manage. Never cleaned", setPath(func(s *Settings) *string { return &s.CASPath })},
-	{"SUPER_BUILD_XCODE_HOST_TOOLS", "Manage new sk-host-tools.noindex entries under SUPER_BUILD_XCODE_CACHE_ROOT", setBool(func(s *Settings) *bool { return &s.XcodeHostTools })},
-	{"SUPER_BUILD_HOST_TOOLS_ROOT", "Shared host tools folder that you manage. Never cleaned", setPath(func(s *Settings) *string { return &s.HostToolsRoot })},
-	{"SUPER_BUILD_CAS_LIMIT_GB", "Overrides [cache] cas_limit_gb", setInt(func(s *Settings) *int { return &s.Limits.CASLimitGB })},
-	{"SUPER_BUILD_CAS_LIMIT_BYTES", "Exact Xcode cache limit in bytes. Overrides SUPER_BUILD_CAS_LIMIT_GB", func(s *Settings, v string) error {
+	pathVar("SUPER_BUILD_CACHE_ROOT", "Cache folder. Default ~/Library/Caches/super-build", func(s *Settings) *string { return &s.CacheRoot }),
+	pathVar("SUPER_BUILD_XCODE_CACHE_ROOT", "Xcode DerivedData root for worktree and compilation caches", func(s *Settings) *string { return &s.XcodeCacheRoot }),
+	pathVar("SUPER_BUILD_DERIVED_DATA", "DerivedData folder that you manage. Never cleaned", func(s *Settings) *string { return &s.DerivedData }),
+	pathVar("SUPER_BUILD_CAS_PATH", "Compilation cache folder that you manage. Never cleaned", func(s *Settings) *string { return &s.CASPath }),
+	envVar("SUPER_BUILD_XCODE_HOST_TOOLS", "Manage new sk-host-tools.noindex entries under SUPER_BUILD_XCODE_CACHE_ROOT", setBool(func(s *Settings) *bool { return &s.XcodeHostTools })),
+	pathVar("SUPER_BUILD_HOST_TOOLS_ROOT", "Shared host tools folder that you manage. Never cleaned", func(s *Settings) *string { return &s.HostToolsRoot }),
+	envVar("SUPER_BUILD_CAS_LIMIT_GB", "Overrides [cache] cas_limit_gb", setInt(func(s *Settings) *int { return &s.Limits.CASLimitGB })),
+	envVar("SUPER_BUILD_CAS_LIMIT_BYTES", "Exact Xcode cache limit in bytes. Overrides SUPER_BUILD_CAS_LIMIT_GB", func(s *Settings, v string) error {
 		s.CASLimitBytes = new(int)
 		return setInt(func(*Settings) *int { return s.CASLimitBytes })(s, v)
-	}},
-	{"SUPER_BUILD_CAS_MAX_GB", "Overrides [cache] cas_max_gb", setInt(func(s *Settings) *int { return &s.Limits.CASMaxGB })},
-	{"SUPER_BUILD_HOST_TOOLS_MAX_GB", "Overrides [cache] host_tools_max_gb", setInt(func(s *Settings) *int { return &s.Limits.HostToolsMaxGB })},
-	{"SUPER_BUILD_MAX_TOTAL_GB", "Overrides [cache] max_total_gb", setInt(func(s *Settings) *int { return &s.Limits.MaxTotalGB })},
-	{"SUPER_BUILD_MIN_FREE_GB", "Overrides [cache] min_free_gb", setInt(func(s *Settings) *int { return &s.Limits.MinFreeGB })},
-	{"SUPER_BUILD_MAX_IDLE_DAYS", "Overrides [cache] max_idle_days", setInt(func(s *Settings) *int { return &s.Limits.MaxIdleDays })},
-	{"SUPER_BUILD_SKIP_MACRO_VALIDATION", "Overrides [trust] skip_macro_validation", setBool(func(s *Settings) *bool { return &s.SkipMacroValidation })},
-	{"SUPER_BUILD_SKIP_PLUGIN_VALIDATION", "Overrides [trust] skip_plugin_validation", setBool(func(s *Settings) *bool { return &s.SkipPluginValidation })},
-	{"SUPER_BUILD_XCODE_DEVELOPER_DIR", "Contents/Developer folder of the Xcode to use", setPath(func(s *Settings) *string { return &s.DeveloperDir })},
-	{"DEVELOPER_DIR", "Standard Xcode variable. Used before every other Xcode choice", setPath(func(s *Settings) *string { return &s.DeveloperDir })},
-	{"SUPER_BUILD_XCODE_SEARCH_DIR", "Folder with Xcode*.app for a pinned version. Default /Applications", setPath(func(s *Settings) *string { return &s.XcodeSearchDir })},
-	{"SUPER_BUILD_CONFIGURATION", "Default build configuration. Default Debug", func(s *Settings, v string) error { s.Configuration = v; return nil }},
-	{"SUPER_BUILD_CACHE_REMARKS", "true prints one cache remark per task to the raw log", setBool(func(s *Settings) *bool { return &s.CacheRemarks })},
-	{"SUPER_BUILD_AUTOCLEAN", "false stops the cleanup before builds. Default true, and false when CI=true", setBool(func(s *Settings) *bool { return &s.AutoClean })},
-	{"SUPER_BUILD_LOCK_WAIT_SEC", "Seconds to wait for a busy worktree. Default 3", func(s *Settings, v string) error {
+	}),
+	envVar("SUPER_BUILD_CAS_MAX_GB", "Overrides [cache] cas_max_gb", setInt(func(s *Settings) *int { return &s.Limits.CASMaxGB })),
+	envVar("SUPER_BUILD_HOST_TOOLS_MAX_GB", "Overrides [cache] host_tools_max_gb", setInt(func(s *Settings) *int { return &s.Limits.HostToolsMaxGB })),
+	envVar("SUPER_BUILD_MAX_TOTAL_GB", "Overrides [cache] max_total_gb", setInt(func(s *Settings) *int { return &s.Limits.MaxTotalGB })),
+	envVar("SUPER_BUILD_MIN_FREE_GB", "Overrides [cache] min_free_gb", setInt(func(s *Settings) *int { return &s.Limits.MinFreeGB })),
+	envVar("SUPER_BUILD_MAX_IDLE_DAYS", "Overrides [cache] max_idle_days", setInt(func(s *Settings) *int { return &s.Limits.MaxIdleDays })),
+	envVar("SUPER_BUILD_SKIP_MACRO_VALIDATION", "Overrides [trust] skip_macro_validation", setBool(func(s *Settings) *bool { return &s.SkipMacroValidation })),
+	envVar("SUPER_BUILD_SKIP_PLUGIN_VALIDATION", "Overrides [trust] skip_plugin_validation", setBool(func(s *Settings) *bool { return &s.SkipPluginValidation })),
+	pathVar("SUPER_BUILD_XCODE_DEVELOPER_DIR", "Contents/Developer folder of the Xcode to use", func(s *Settings) *string { return &s.DeveloperDir }),
+	pathVar("DEVELOPER_DIR", "Standard Xcode variable. Used before every other Xcode choice", func(s *Settings) *string { return &s.DeveloperDir }),
+	pathVar("SUPER_BUILD_XCODE_SEARCH_DIR", "Folder with Xcode*.app for a pinned version. Default /Applications", func(s *Settings) *string { return &s.XcodeSearchDir }),
+	envVar("SUPER_BUILD_CONFIGURATION", "Default build configuration. Default Debug", func(s *Settings, v string) error { s.Configuration = v; return nil }),
+	envVar("SUPER_BUILD_CACHE_REMARKS", "true prints one cache remark per task to the raw log", setBool(func(s *Settings) *bool { return &s.CacheRemarks })),
+	envVar("SUPER_BUILD_AUTOCLEAN", "false stops the cleanup before builds. Default true, and false when CI=true", setBool(func(s *Settings) *bool { return &s.AutoClean })),
+	envVar("SUPER_BUILD_LOCK_WAIT_SEC", "Seconds to wait for a busy worktree. Default 3", func(s *Settings, v string) error {
 		var n int
 		if err := setInt(func(*Settings) *int { return &n })(s, v); err != nil {
 			return err
 		}
 		s.LockWait = time.Duration(n) * time.Second
 		return nil
-	}},
-	{"SUPER_BUILD_TAIL_LINES", "Raw log lines to show when a failure has no parsed error. Default 40", setInt(func(s *Settings) *int { return &s.TailLines })},
+	}),
+	envVar("SUPER_BUILD_TAIL_LINES", "Raw log lines to show when a failure has no parsed error. Default 40", setInt(func(s *Settings) *int { return &s.TailLines })),
+}
+
+// AbsoluteEnv returns the variables of environ for a process that runs in another folder: every
+// setting with a relative path becomes absolute.
+func AbsoluteEnv(environ []string) []string {
+	out := slices.Clone(environ)
+	for i, kv := range out {
+		name, v, _ := strings.Cut(kv, "=")
+		isPath := name == "XDG_CONFIG_HOME" || slices.ContainsFunc(EnvInfos, func(e EnvInfo) bool { return e.isPath && e.Name == name })
+		if v = strings.TrimSpace(v); isPath && v != "" {
+			out[i] = name + "=" + paths.AbsReal(v)
+		}
+	}
+	return out
 }
 
 // UserFile returns the path of the user config.
