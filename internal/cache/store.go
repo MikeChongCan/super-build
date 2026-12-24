@@ -410,12 +410,30 @@ func (s *Store) list(k Kind) []unit {
 	return out
 }
 
-func (u unit) orphaned() bool {
-	if u.worktree == "" {
+func (u unit) orphaned() bool { return worktreeGone(u.worktree, "/Volumes") }
+
+// worktreeGone says if a worktree was deleted. Its disk can also be away for a while: macOS mounts
+// disks in the folder volumes, and an unmounted disk can leave its folder there. Without the disk
+// nothing is known, so the answer is no.
+func worktreeGone(worktree, volumes string) bool {
+	if worktree == "" {
 		return false
 	}
-	_, err := os.Stat(u.worktree)
-	return errors.Is(err, fs.ErrNotExist)
+	if _, err := os.Stat(worktree); !errors.Is(err, fs.ErrNotExist) {
+		return false
+	}
+	rel, err := filepath.Rel(volumes, worktree)
+	if err != nil || !filepath.IsLocal(rel) {
+		return true // not on another disk
+	}
+	name, _, _ := strings.Cut(rel, string(filepath.Separator))
+	return isMountPoint(filepath.Join(volumes, name))
+}
+
+// isMountPoint says if a volume is mounted at path: then it is not on the volume of its parent.
+func isMountPoint(path string) bool {
+	var st, parent unix.Stat_t
+	return unix.Stat(path, &st) == nil && unix.Stat(filepath.Dir(path), &parent) == nil && st.Dev != parent.Dev
 }
 
 func idOf(info os.FileInfo) fileID {

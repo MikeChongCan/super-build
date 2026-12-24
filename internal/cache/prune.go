@@ -22,9 +22,10 @@ const (
 	// CASName is the only compilation cache in the cas folder.
 	CASName = "compilation-cache"
 
-	scanInterval = 6 * time.Hour // measuring every folder is slow, so builds do it only this often
-	recentUse    = 2 * time.Hour // an app or debugger can still use a build that ended just now
-	staleNew     = time.Hour     // a new-* folder lives for milliseconds, so an old one is from a killed process
+	scanInterval = 6 * time.Hour  // measuring every folder is slow, so builds do it only this often
+	recentUse    = 2 * time.Hour  // an app or debugger can still use a build that ended just now
+	orphanIdle   = 24 * time.Hour // a deleted worktree can come back, for example when somebody creates it again
+	staleNew     = time.Hour      // a new-* folder lives for milliseconds, so an old one is from a killed process
 	keepLogs     = 20
 	maxListed    = 50
 )
@@ -48,12 +49,13 @@ type candidate struct {
 
 type decision struct {
 	candidate
-	reason string // idle, low_disk or over_size
+	reason string // idle, orphaned, low_disk or over_size
 }
 
 // plan decides what to delete and never touches the disk. First every folder that was idle for too
 // long, then the least recently used ones until the limits are met. Folders of deleted worktrees
-// go first, because nobody can use them again.
+// go first and after a shorter idle time, because nobody can use them again. Without a limit for the
+// idle time, no folder goes because of its age.
 func plan(all []candidate, free, total, minFree, maxTotal int64, maxIdle time.Duration, now time.Time) []decision {
 	order := slices.Clone(all)
 	slices.SortFunc(order, func(a, b candidate) int {
@@ -68,12 +70,17 @@ func plan(all []candidate, free, total, minFree, maxTotal int64, maxIdle time.Du
 	var out []decision
 	var rest []candidate
 	for _, c := range order {
-		if maxIdle > 0 && now.Sub(c.lastUsed) > maxIdle {
+		idle := now.Sub(c.lastUsed)
+		switch {
+		case maxIdle > 0 && idle > maxIdle:
 			out = append(out, decision{c, "idle"})
-			free, total = free+c.bytes, total-c.bytes
-		} else {
+		case maxIdle > 0 && c.isOrphan && idle > orphanIdle:
+			out = append(out, decision{c, "orphaned"})
+		default:
 			rest = append(rest, c)
+			continue
 		}
+		free, total = free+c.bytes, total-c.bytes
 	}
 	for _, c := range rest {
 		switch {

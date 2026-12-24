@@ -162,7 +162,7 @@ Host tools stay shared only with build settings that name no file, for example `
 cas_max_gb = 100      # delete the compilation cache above this size
 max_total_gb = 200    # limit for all DerivedData
 min_free_gb = 40      # keep this much free disk space
-max_idle_days = 14    # delete folders that nobody used for this time
+max_idle_days = 14    # delete folders that nobody used for this time, or for one day when their worktree is deleted
 
 [trust]
 skip_macro_validation = false
