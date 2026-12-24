@@ -11,8 +11,10 @@ src=$(cd "$(dirname "$0")/.." && pwd -P)
 # Two steps: when mktemp fails, the script stops here, and cleanup never gets another folder.
 work=$(mktemp -d "${TMPDIR:-/tmp}/super-build-e2e.XXXXXX")
 work=$(cd "${work:?}" && pwd -P)
+xcodebuild= # a stopped process of step 7
 cleanup() {
   local code=$?
+  [ -z "$xcodebuild" ] || kill -KILL "$xcodebuild" 2>/dev/null || true
   if [ "${KEEP:-}" = 1 ]; then
     echo "kept: $work"
   else
@@ -31,6 +33,8 @@ export SUPER_BUILD_CACHE_ROOT=$work/cache XDG_CONFIG_HOME=$work/config
 export SUPER_BUILD_SKIP_MACRO_VALIDATION=true
 # The cleanup before a build looks at the free disk space of this machine. Only step 6 tests cleanup.
 export SUPER_BUILD_AUTOCLEAN=false
+# Its own line for builds, so other builds on this machine do not change the test. Step 3 needs two.
+export SUPER_BUILD_SLOTS_DIR=$work/slots SUPER_BUILD_MAX_PARALLEL=2
 
 sb=$work/super-build
 (cd "$src" && go build -o "$sb" ./cmd/super-build)
@@ -181,3 +185,38 @@ run "$work/clean.json" "$remote/a/app" cache clean --max-idle-days 1 --min-free-
 [ ! -e "$dd_a" ] && [ ! -e "$dd_b" ] || fail "cache clean kept old DerivedData"
 [ -d "$work/cache/cas/compilation-cache" ] || fail "cache clean deleted the compilation cache"
 pass "the folder without a marker is still there, the old DerivedData is gone"
+
+echo "7. The slot belongs to xcodebuild, also when super-build is killed"
+export SUPER_BUILD_MAX_PARALLEL=1
+doctor() { (cd "$remote/c/app" && "$sb" doctor --json >"$work/doctor.json") || true; }
+rm -rf "$(field "$work/rc.json" paths.derived_data)" # so that the build takes some time
+(cd "$remote/c/app" && exec "$sb" xcode build >"$work/killed.json" 2>"$work/killed.log") &
+holder=$!
+for _ in $(seq 600); do
+  # The first xcodebuild only resolves packages. Wait for the build itself.
+  if grep -q 'super-build: xcodebuild build' "$work/killed.log" 2>/dev/null; then
+    xcodebuild=$(pgrep -P "$holder" -x xcodebuild | head -1 || true)
+    [ -z "$xcodebuild" ] || break
+  fi
+  kill -0 "$holder" 2>/dev/null || fail "the build ended before the test could stop it: $(cat "$work/killed.log")"
+  sleep 0.1
+done
+[ -n "$xcodebuild" ] || fail "xcodebuild did not start"
+kill -KILL "$holder"
+wait "$holder" 2>/dev/null || true
+# Now it cannot finish during the test. Not before the kill: macOS ends a stopped process when its parent ends.
+kill -STOP "$xcodebuild"
+doctor
+[ "$(field "$work/doctor.json" doctor.slots.running.0.pid)" = "$xcodebuild" ] || fail "xcodebuild does not hold the slot: $(cat "$work/doctor.json")"
+if (cd "$remote/d/app" && "$sb" xcode build --wait-timeout 1s >"$work/waited.json" 2>"$work/waited.log"); then
+  fail "a second build started while xcodebuild was alive"
+fi
+[ "$(field "$work/waited.json" error_code)" = slot_timeout ] || fail "expected slot_timeout: $(cat "$work/waited.json")"
+grep -q 'waiting for a build slot: place 1 of 1 in line' "$work/waited.log" || fail "the build did not say that it waits"
+pass "xcodebuild keeps the slot after kill -9 of super-build, and the next build waits"
+kill -KILL "$xcodebuild"
+for _ in $(seq 50); do kill -0 "$xcodebuild" 2>/dev/null || break; sleep 0.1; done
+xcodebuild=
+doctor
+[ "$(field "$work/doctor.json" doctor.slots.running)" = 0 ] || fail "the slot is not free: $(cat "$work/doctor.json")"
+pass "the slot is free when xcodebuild is gone"
