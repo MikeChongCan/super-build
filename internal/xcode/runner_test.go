@@ -494,7 +494,7 @@ func TestBuildCleansInTheBackground(t *testing.T) {
 	f := newFixture(t, "exit 0")
 	log := filepath.Join(f.tmp, "self.log")
 	f.env.Self = filepath.Join(f.tmp, "self")
-	write(t, f.env.Self, "#!/bin/sh\nsleep 0.3\necho \"$PWD $*\" >>"+log+"\n")
+	write(t, f.env.Self, "#!/bin/sh\nsleep 0.3\necho \"$PWD $SUPER_BUILD_CACHE_ROOT $*\" >>"+log+"\n")
 	started := func() string {
 		for deadline := time.Now().Add(5 * time.Second); !exists(log) && time.Now().Before(deadline); {
 			time.Sleep(10 * time.Millisecond)
@@ -521,6 +521,8 @@ func TestBuildCleansInTheBackground(t *testing.T) {
 		}
 	}
 
+	t.Chdir(f.tmp)
+	t.Setenv("SUPER_BUILD_CACHE_ROOT", "cache") // relative
 	dir := old()
 	build() // AutoClean is off in the fixture
 	f.env.Settings.AutoClean = true
@@ -535,7 +537,7 @@ func TestBuildCleansInTheBackground(t *testing.T) {
 	if exists(log) {
 		t.Error("the build waited for the cleanup")
 	}
-	if got := started(); got != "/ cache clean --if-due\n" {
+	if got := started(); got != "/ "+filepath.Join(f.tmp, "cache")+" cache clean --if-due\n" {
 		t.Errorf("started %q", got)
 	}
 	if !exists(dir) {

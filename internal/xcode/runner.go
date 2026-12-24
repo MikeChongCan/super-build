@@ -482,7 +482,7 @@ func (r *run) cleanLater() {
 	if !r.cleans() || r.env.Self == "" || !r.env.Store.PruneDue(time.Now()) {
 		return
 	}
-	if err := proc.StartDetached(r.env.Self, "cache", "clean", "--if-due"); err != nil {
+	if err := proc.StartDetached(config.AbsoluteEnv(os.Environ()), r.env.Self, "cache", "clean", "--if-due"); err != nil {
 		r.say("the cleanup did not start: %v", err)
 	}
 }

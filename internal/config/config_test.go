@@ -4,11 +4,13 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/MikeChongCan/super-build/internal/model"
+	"github.com/MikeChongCan/super-build/internal/paths"
 )
 
 func write(t *testing.T, path, text string) {
@@ -175,5 +177,15 @@ func TestUserFileUsesXDG(t *testing.T) {
 	})
 	if got != "/x/super-build/config.toml" {
 		t.Error(got)
+	}
+}
+
+func TestAbsoluteEnv(t *testing.T) {
+	dir := paths.AbsReal(t.TempDir())
+	t.Chdir(dir)
+	got := AbsoluteEnv([]string{"SUPER_BUILD_CACHE_ROOT=cache", "SUPER_BUILD_XCODE_CACHE_ROOT=", "XDG_CONFIG_HOME=/x", "SUPER_BUILD_CONFIGURATION=Debug", "OTHER=a"})
+	want := []string{"SUPER_BUILD_CACHE_ROOT=" + filepath.Join(dir, "cache"), "SUPER_BUILD_XCODE_CACHE_ROOT=", "XDG_CONFIG_HOME=/x", "SUPER_BUILD_CONFIGURATION=Debug", "OTHER=a"}
+	if !slices.Equal(got, want) {
+		t.Errorf("%q", got)
 	}
 }
