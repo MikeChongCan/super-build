@@ -4,6 +4,8 @@ All important changes are in this file. The format is [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-24
+
 ### Added
 
 - Only a few builds and tests run at the same time on one Mac, and the others wait in line. The default is one for every 8 cores and 16 GB of memory, at least 1. Change it with `[builds] max_parallel` in the user config or with `SUPER_BUILD_MAX_PARALLEL`; `0` turns the limit off. CI jobs go before other builds that came up to 10 minutes earlier.
