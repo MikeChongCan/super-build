@@ -175,7 +175,8 @@ for dir in "$work/cache/dd/not-ours" "$dd_a" "$dd_b"; do
   touch -t 202001010000 "$dir"
   [ ! -e "$dir/.super-build-owner" ] || touch -t 202001010000 "$dir/.super-build-owner"
 done
-run "$work/clean.json" "$remote/a/app" cache clean --max-idle-days 1
+# No limit for the free space: on a full disk the cleanup also deletes the compilation cache, as it should.
+run "$work/clean.json" "$remote/a/app" cache clean --max-idle-days 1 --min-free-gb 0
 [ -f "$work/cache/dd/not-ours/file" ] || fail "cache clean deleted a folder without a marker"
 [ ! -e "$dd_a" ] && [ ! -e "$dd_b" ] || fail "cache clean kept old DerivedData"
 [ -d "$work/cache/cas/compilation-cache" ] || fail "cache clean deleted the compilation cache"
