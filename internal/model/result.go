@@ -22,7 +22,7 @@ var ExitInfos = []ExitInfo{
 	{ExitOK, "Success"},
 	{ExitFailure, "Failure without a code from a child process"},
 	{ExitUsage, "Usage or config error, or an ambiguous target"},
-	{ExitLockBusy, "Busy: another super-build process holds the lock"},
+	{ExitLockBusy, "Busy: another super-build process holds the lock, or no build slot was free in time"},
 	{ExitTimeout, "Timeout"},
 }
 
@@ -122,7 +122,8 @@ type PathsInfo struct {
 
 type TimingInfo struct {
 	StartedAt  string           `json:"started_at,omitempty"`
-	DurationMS int64            `json:"duration_ms"`
+	DurationMS int64            `json:"duration_ms" jsonschema:"The whole command, with waited_ms"`
+	WaitedMS   int64            `json:"waited_ms,omitempty" jsonschema:"Time in the line for a build slot"`
 	PhasesMS   map[string]int64 `json:"phases_ms,omitempty"`
 }
 
@@ -252,6 +253,23 @@ type DoctorReport struct {
 	CacheRoot    string        `json:"cache_root,omitempty"`
 	FreeBytes    int64         `json:"free_bytes"`
 	Checks       []DoctorCheck `json:"checks"`
+	Slots        *SlotsReport  `json:"slots,omitempty"`
+}
+
+// SlotsReport says which builds run on this Mac and which wait for them.
+type SlotsReport struct {
+	Dir     string    `json:"dir"`
+	Limit   int       `json:"limit" jsonschema:"Builds at the same time. 0 = no limit"`
+	Running []SlotUse `json:"running"`
+	Waiting []SlotUse `json:"waiting" jsonschema:"The next one is first"`
+}
+
+type SlotUse struct {
+	Command string `json:"command"`
+	Project string `json:"project" jsonschema:"Name of the worktree folder"`
+	PID     int    `json:"pid" jsonschema:"super-build, or the build itself when super-build was killed"`
+	Since   string `json:"since"`
+	CI      bool   `json:"ci,omitempty"`
 }
 
 type SimulatorInfo struct {

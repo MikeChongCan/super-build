@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -15,8 +16,13 @@ import (
 
 // User is ~/.config/super-build/config.toml. It holds what only the owner of the Mac may decide.
 type User struct {
-	Cache UserCache `toml:"cache" json:"cache,omitzero"`
-	Trust UserTrust `toml:"trust" json:"trust,omitzero"`
+	Cache  UserCache  `toml:"cache" json:"cache,omitzero"`
+	Trust  UserTrust  `toml:"trust" json:"trust,omitzero"`
+	Builds UserBuilds `toml:"builds" json:"builds,omitzero"`
+}
+
+type UserBuilds struct {
+	MaxParallel *int `toml:"max_parallel" json:"max_parallel,omitempty" jsonschema:"Builds and tests at the same time on this Mac. The others wait. Default: one for every 8 cores and 16 GB of memory, at least 1. 0 = no limit"`
 }
 
 type UserCache struct {
@@ -58,6 +64,11 @@ type Settings struct {
 	Limits               Limits
 	SkipMacroValidation  bool
 	SkipPluginValidation bool
+
+	MaxBuilds int    // builds at the same time; 0: no limit
+	SlotsDir  string // the same for all cache folders, because the limit is for the whole Mac
+	SlotOwner string // set by the super-build command that started this one
+	CI        bool
 
 	DeveloperDir   string // DEVELOPER_DIR or SUPER_BUILD_XCODE_DEVELOPER_DIR
 	XcodeSearchDir string
@@ -129,6 +140,9 @@ var EnvInfos = []EnvInfo{
 	envVar("SUPER_BUILD_MAX_IDLE_DAYS", "Overrides [cache] max_idle_days", setInt(func(s *Settings) *int { return &s.Limits.MaxIdleDays })),
 	envVar("SUPER_BUILD_SKIP_MACRO_VALIDATION", "Overrides [trust] skip_macro_validation", setBool(func(s *Settings) *bool { return &s.SkipMacroValidation })),
 	envVar("SUPER_BUILD_SKIP_PLUGIN_VALIDATION", "Overrides [trust] skip_plugin_validation", setBool(func(s *Settings) *bool { return &s.SkipPluginValidation })),
+	envVar("SUPER_BUILD_MAX_PARALLEL", "Overrides [builds] max_parallel", setInt(func(s *Settings) *int { return &s.MaxBuilds })),
+	pathVar("SUPER_BUILD_SLOTS_DIR", "Folder for the build slots. Only builds with the same folder share a limit. Default ~/Library/Application Support/super-build/slots", func(s *Settings) *string { return &s.SlotsDir }),
+	envVar("SUPER_BUILD_SLOT", "super-build sets it for its child processes, so that a build inside a build does not wait for itself. Do not set it", func(s *Settings, v string) error { s.SlotOwner = v; return nil }),
 	pathVar("SUPER_BUILD_XCODE_DEVELOPER_DIR", "Contents/Developer folder of the Xcode to use", func(s *Settings) *string { return &s.DeveloperDir }),
 	pathVar("DEVELOPER_DIR", "Standard Xcode variable. Used before every other Xcode choice", func(s *Settings) *string { return &s.DeveloperDir }),
 	pathVar("SUPER_BUILD_XCODE_SEARCH_DIR", "Folder with Xcode*.app for a pinned version. Default /Applications", func(s *Settings) *string { return &s.XcodeSearchDir }),
@@ -179,6 +193,10 @@ func LoadSettings(getenv func(string) string) (Settings, error) {
 		AutoClean:      getenv("CI") != "true",
 		LockWait:       3 * time.Second,
 		TailLines:      40,
+		MaxBuilds:      defaultMaxBuilds(runtime.NumCPU(), memoryBytes()),
+		// Not in Caches: when somebody empties that folder, running builds would not count anymore.
+		SlotsDir: filepath.Join(getenv("HOME"), "Library", "Application Support", "super-build", "slots"),
+		CI:       isCI(getenv),
 	}
 
 	path := UserFile(getenv)
@@ -195,18 +213,19 @@ func LoadSettings(getenv func(string) string) (Settings, error) {
 		from *int
 		to   *int
 	}{
-		{"cas_limit_gb", u.Cache.CASLimitGB, &s.Limits.CASLimitGB},
-		{"cas_max_gb", u.Cache.CASMaxGB, &s.Limits.CASMaxGB},
-		{"host_tools_max_gb", u.Cache.HostToolsMaxGB, &s.Limits.HostToolsMaxGB},
-		{"max_total_gb", u.Cache.MaxTotalGB, &s.Limits.MaxTotalGB},
-		{"min_free_gb", u.Cache.MinFreeGB, &s.Limits.MinFreeGB},
-		{"max_idle_days", u.Cache.MaxIdleDays, &s.Limits.MaxIdleDays},
+		{"[builds] max_parallel", u.Builds.MaxParallel, &s.MaxBuilds},
+		{"[cache] cas_limit_gb", u.Cache.CASLimitGB, &s.Limits.CASLimitGB},
+		{"[cache] cas_max_gb", u.Cache.CASMaxGB, &s.Limits.CASMaxGB},
+		{"[cache] host_tools_max_gb", u.Cache.HostToolsMaxGB, &s.Limits.HostToolsMaxGB},
+		{"[cache] max_total_gb", u.Cache.MaxTotalGB, &s.Limits.MaxTotalGB},
+		{"[cache] min_free_gb", u.Cache.MinFreeGB, &s.Limits.MinFreeGB},
+		{"[cache] max_idle_days", u.Cache.MaxIdleDays, &s.Limits.MaxIdleDays},
 	} {
 		if v.from == nil {
 			continue
 		}
 		if *v.from < 0 {
-			return s, model.Errorf(model.CodeConfig, "%s: [cache] %s must be 0 or more", path, v.key).Steps("Edit " + path)
+			return s, model.Errorf(model.CodeConfig, "%s: %s must be 0 or more", path, v.key).Steps("Edit " + path)
 		}
 		*v.to = *v.from
 	}
@@ -231,6 +250,25 @@ func LoadSettings(getenv func(string) string) (Settings, error) {
 	}
 	s.CacheRoot = paths.AbsReal(s.CacheRoot)
 	return s, nil
+}
+
+// defaultMaxBuilds allows one build for every 8 cores and 16 GB of memory. One build already starts a
+// compiler for every core. A second one only helps while the first one plans, links or tests, and each
+// of these compilers can need a gigabyte.
+func defaultMaxBuilds(cores int, memory uint64) int {
+	n := cores / 8
+	if memory > 0 { // 0: not known
+		n = min(n, int(memory>>30)/16)
+	}
+	return max(n, 1)
+}
+
+// isCI reports whether a CI system started this process.
+func isCI(getenv func(string) string) bool {
+	return slices.ContainsFunc([]string{"CI", "GITLAB_CI", "GITHUB_ACTIONS"}, func(name string) bool {
+		v := strings.ToLower(strings.TrimSpace(getenv(name)))
+		return v != "" && v != "false" && v != "0"
+	})
 }
 
 // Load reads the settings from the real environment.

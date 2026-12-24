@@ -1,0 +1,471 @@
+// Package slots limits how many builds of one user run at the same time on one Mac. The others wait
+// in line. There is no daemon: the state is in a folder with small files, and only the kernel says
+// which of them are in use.
+//
+// A process uses a file while it holds an fcntl lock on it. The kernel drops the lock when the process
+// ends, in every way that it can end. The files stay, and the next process uses them again.
+//
+//	lock        held for a moment by the process that reads or changes the line
+//	slot-N      one running build
+//	waiting-N   one build in the line
+//
+// A slot has two locked bytes, and it is free only when nobody holds either of them:
+//
+//   - superBuildByte belongs to super-build, for the whole command.
+//   - buildByte belongs to xcodebuild or swift itself. See Exec. So the slot stays in use when somebody
+//     kills super-build and the build goes on. An fcntl lock survives exec, but a child process does not
+//     get it. So a helper that lives longer than the build, like SWBBuildService, never keeps the slot.
+//
+// fcntl locks belong to a process, so one process can hold only one slot, and it must not open the
+// file of its own slot or place again: closing that would drop the lock.
+package slots
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"golang.org/x/sys/unix"
+
+	"github.com/MikeChongCan/super-build/internal/model"
+)
+
+const (
+	superBuildByte = 0
+	buildByte      = 1
+	allBytes       = 2
+
+	slotFiles    = "slot-"
+	waitingFiles = "waiting-"
+
+	pollInterval = 500 * time.Millisecond
+	// mutexWait is long, because a process on a very busy Mac can stop for seconds.
+	mutexWait = 30 * time.Second
+
+	// ciHeadStart puts a CI job in front of every other build that came less than this time before it.
+	// It is a fixed time and not "always first": a build can only be overtaken by the CI jobs of its
+	// first minutes, so a steady flow of CI jobs cannot keep it waiting forever.
+	ciHeadStart = 10 * time.Minute
+)
+
+// reportInterval is how often a waiting build says so. Callers take a long silence for a hang.
+var reportInterval = 20 * time.Second
+
+// Options are the limit and the place of the line.
+type Options struct {
+	Dir string
+	Max int // builds at the same time; 0: no limit
+	CI  bool
+	// Inherited is the project of the super-build command that started this one, or empty.
+	Inherited string
+	// WaitLimit is the longest time in the line. 0: no limit.
+	WaitLimit time.Duration
+	// Self is the super-build binary. Without it a slot ends with super-build and not with the build.
+	Self string
+	Say  func(format string, args ...any)
+}
+
+// record is the content of a file in use.
+type record struct {
+	Command string    `json:"command"`
+	Project string    `json:"project"` // path of the worktree
+	Since   time.Time `json:"since"`
+	CI      bool      `json:"ci"`
+
+	pid int // from the kernel, not from the file
+}
+
+func (r record) String() string {
+	return fmt.Sprintf("%s in %s since %s", r.Command, filepath.Base(r.Project), r.Since.Local().Format(time.TimeOnly))
+}
+
+func (r record) use() model.SlotUse {
+	return model.SlotUse{Command: r.Command, Project: filepath.Base(r.Project), PID: r.pid, Since: r.Since.Format(time.RFC3339), CI: r.CI}
+}
+
+// inOrder sorts the line: first come, first served, with a head start for CI jobs.
+func inOrder(waiting []record) {
+	turn := func(r record) time.Time {
+		if r.CI {
+			return r.Since.Add(-ciHeadStart)
+		}
+		return r.Since
+	}
+	slices.SortFunc(waiting, func(a, b record) int {
+		if c := turn(a).Compare(turn(b)); c != 0 {
+			return c
+		}
+		return a.pid - b.pid
+	})
+}
+
+// Slot is the right to run one build. A nil Slot belongs to a build without a limit.
+type Slot struct {
+	file    *os.File
+	project string
+	self    string
+	// Waited is the time in the line.
+	Waited time.Duration
+}
+
+// Release gives the slot back. Calling it again does nothing.
+func (s *Slot) Release() {
+	if s != nil && s.file != nil {
+		_ = s.file.Close()
+		s.file = nil
+	}
+}
+
+// Env returns the variables for the build. A super-build command that the build starts sees them and
+// uses this slot. In a line it would wait for its own parent. The value is the same for every build of
+// a worktree, because a changing variable could make Xcode run script phases again.
+func (s *Slot) Env() []string {
+	if s == nil {
+		return nil
+	}
+	// xcodebuild gives a test process only the variables with the prefix TEST_RUNNER_.
+	return []string{"SUPER_BUILD_SLOT=" + s.project, "TEST_RUNNER_SUPER_BUILD_SLOT=" + s.project}
+}
+
+const execCommand = "exec-in-slot"
+
+// Command returns the command that runs name with args and keeps the slot until name ends.
+func (s *Slot) Command(name string, args []string) (string, []string) {
+	if s == nil || s.self == "" {
+		return name, args
+	}
+	return s.self, append([]string{execCommand, s.file.Name(), name}, args...)
+}
+
+// Exec does nothing for normal arguments. For the arguments from Command it locks the slot and
+// replaces this process with the build, which then holds the lock. It does not return in that case.
+func Exec(args []string) {
+	if len(args) < 3 || args[0] != execCommand {
+		return
+	}
+	fail := func(code int, err error) {
+		fmt.Fprintf(os.Stderr, "super-build: start %s: %v\n", args[2], err)
+		os.Exit(code)
+	}
+	// Without O_CLOEXEC, because closing the file would drop the lock. An error is no reason to stop:
+	// the same user can still build when the folder of the slots is gone.
+	if fd, err := unix.Open(args[1], unix.O_RDONLY, 0); err == nil {
+		if ok, err := lock(uintptr(fd), unix.F_RDLCK, buildByte, 1); err == nil && !ok {
+			fail(model.ExitLockBusy, errors.New("super-build ended, and another build has its slot"))
+		}
+	}
+	path, err := exec.LookPath(args[2])
+	if err == nil {
+		err = unix.Exec(path, args[2:], os.Environ())
+	}
+	fail(model.ExitUsage, err)
+}
+
+// Acquire waits for a slot. It returns nil without an error when there is no limit, and also when the
+// folder cannot be used: a build without a limit is better than no build.
+func Acquire(ctx context.Context, o Options, command, project string) (*Slot, error) {
+	if o.Max == 0 {
+		return nil, nil
+	}
+	start := time.Now()
+	l := line{Options: o, own: record{Command: command, Project: project, Since: start, CI: o.CI, pid: os.Getpid()}}
+	defer l.leave()
+	var reported time.Time
+	for {
+		slot, err := l.try(ctx)
+		waited := time.Since(start)
+		switch {
+		case ctx.Err() != nil:
+			slot.Release()
+			e := model.Errorf(model.CodeCancelled, "%s was cancelled before it started", command)
+			e.ExitCode = 130
+			return nil, e
+		case err != nil:
+			o.Say("warning: this build runs without a limit for parallel builds: %v", err)
+			return nil, nil
+		case slot != nil:
+			if !reported.IsZero() {
+				slot.Waited = waited
+				o.Say("got a build slot after %s", waited.Round(time.Second))
+			}
+			return slot, nil
+		case o.WaitLimit > 0 && waited >= o.WaitLimit:
+			return nil, model.Errorf(model.CodeSlotTimeout, "%s did not start: no build slot was free for %s; running: %s", command, o.WaitLimit, list(l.running))
+		}
+		if reported.IsZero() || time.Since(reported) >= reportInterval {
+			reported = time.Now()
+			o.Say("waiting for a build slot: place %d of %d in line, waited %s; running: %s", l.place+1, l.waiting, waited.Round(time.Second), list(l.running))
+		}
+		pause := pollInterval
+		if o.WaitLimit > 0 {
+			pause = min(pause, max(o.WaitLimit-waited, 0))
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(pause):
+		}
+	}
+}
+
+func list(records []record) string {
+	var out []string
+	for _, r := range records {
+		out = append(out, r.String())
+	}
+	return strings.Join(out, ", ")
+}
+
+// line is the state of one build that wants a slot.
+type line struct {
+	Options
+	own    record
+	ticket *os.File // the place in the line
+
+	// What the last try saw.
+	place, waiting int
+	running        []record
+}
+
+func (l *line) leave() {
+	if l.ticket != nil {
+		_ = l.ticket.Close()
+		l.ticket = nil
+	}
+}
+
+// try takes a slot when it is the turn of this build. It returns nil when the build has to wait.
+func (l *line) try(ctx context.Context) (*Slot, error) {
+	unlock, err := mutex(ctx, l.Dir)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
+
+	if l.running, err = read(l.Dir, slotFiles, nil); err != nil {
+		return nil, err
+	}
+	if l.Inherited != "" {
+		if slot, err := l.share(); slot != nil || err != nil {
+			return slot, err
+		}
+	}
+	if l.ticket == nil {
+		if l.ticket, err = claim(l.Dir, waitingFiles, l.own); err != nil {
+			return nil, err
+		}
+	}
+	waiting, err := read(l.Dir, waitingFiles, l.ticket)
+	if err != nil {
+		return nil, err
+	}
+	waiting = append(waiting, l.own)
+	inOrder(waiting)
+	l.waiting = len(waiting)
+	l.place = slices.IndexFunc(waiting, func(r record) bool { return r.pid == l.own.pid })
+	if l.place >= l.Max-len(l.running) {
+		return nil, nil
+	}
+	taken := l.own
+	taken.Since = time.Now()
+	f, err := claim(l.Dir, slotFiles, taken)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := lock(f.Fd(), unix.F_UNLCK, buildByte, 1); err != nil {
+		_ = f.Close()
+		return nil, err
+	}
+	return &Slot{file: f, project: l.own.Project, self: l.Self}, nil
+}
+
+// share returns the slot of the command that started this one, or nil when that build is gone. A
+// program that a build left behind can still have the variable. The lock is on buildByte, so the slot
+// stays in use while this command runs.
+func (l *line) share() (*Slot, error) {
+	for _, path := range files(l.Dir, slotFiles) {
+		f, r, err := open(path)
+		if err != nil {
+			return nil, err
+		}
+		if r.pid != 0 && r.Project == l.Inherited {
+			ok, err := lock(f.Fd(), unix.F_RDLCK, buildByte, 1)
+			if ok {
+				return &Slot{file: f, project: l.Inherited, self: l.Self}, nil
+			}
+			if err != nil {
+				_ = f.Close()
+				return nil, err
+			}
+		}
+		_ = f.Close()
+	}
+	return nil, nil
+}
+
+// Status returns who holds a slot and who waits, in the order of the line. It does not create the folder.
+func Status(ctx context.Context, dir string, limit int) (*model.SlotsReport, error) {
+	rep := &model.SlotsReport{Dir: dir, Limit: limit, Running: []model.SlotUse{}, Waiting: []model.SlotUse{}}
+	if _, err := os.Stat(dir); errors.Is(err, fs.ErrNotExist) {
+		return rep, nil // no build ran yet, and a question must not create the folder
+	}
+	unlock, err := mutex(ctx, dir)
+	if err != nil {
+		return rep, err
+	}
+	defer unlock()
+	running, err := read(dir, slotFiles, nil)
+	if err != nil {
+		return rep, err
+	}
+	waiting, err := read(dir, waitingFiles, nil)
+	if err != nil {
+		return rep, err
+	}
+	inOrder(waiting)
+	for _, r := range running {
+		rep.Running = append(rep.Running, r.use())
+	}
+	for _, r := range waiting {
+		rep.Waiting = append(rep.Waiting, r.use())
+	}
+	return rep, nil
+}
+
+// mutex lets only one process read or change the line. It creates the folder when needed.
+func mutex(ctx context.Context, dir string) (unlock func(), err error) {
+	if !filepath.IsAbs(dir) {
+		return nil, fmt.Errorf("the folder for the slots %q is not an absolute path", dir)
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, err
+	}
+	f, err := os.OpenFile(filepath.Join(dir, "lock"), os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	for deadline := time.Now().Add(mutexWait); ; time.Sleep(10 * time.Millisecond) {
+		ok, err := lock(f.Fd(), unix.F_WRLCK, 0, 1)
+		if err == nil && !ok {
+			if err = ctx.Err(); err == nil && time.Now().After(deadline) {
+				err = fmt.Errorf("%s is locked for more than %s", f.Name(), mutexWait)
+			}
+		}
+		if err != nil {
+			_ = f.Close()
+			return nil, err
+		}
+		if ok {
+			return func() { _ = f.Close() }, nil
+		}
+	}
+}
+
+// files returns the existing files of one kind. They are never deleted, so the list has no gaps.
+func files(dir, prefix string) (out []string) {
+	for n := 1; ; n++ {
+		path := fmt.Sprintf("%s%d", filepath.Join(dir, prefix), n)
+		if _, err := os.Lstat(path); err != nil {
+			return out
+		}
+		out = append(out, path)
+	}
+}
+
+// claim locks the first file that nobody uses, or a new one, and writes r into it.
+func claim(dir, prefix string, r record) (*os.File, error) {
+	for n := 1; ; n++ {
+		f, err := os.OpenFile(fmt.Sprintf("%s%d", filepath.Join(dir, prefix), n), os.O_CREATE|os.O_RDWR, 0o600)
+		if err != nil {
+			return nil, err
+		}
+		ok, err := lock(f.Fd(), unix.F_WRLCK, superBuildByte, allBytes)
+		if ok {
+			var data []byte
+			if data, err = json.Marshal(r); err == nil {
+				if err = f.Truncate(0); err == nil {
+					_, err = f.WriteAt(data, 0)
+				}
+			}
+			if err == nil {
+				return f, nil
+			}
+		}
+		_ = f.Close()
+		if err != nil {
+			return nil, err
+		}
+	}
+}
+
+// read returns the files in use. It leaves out own, a file that this process holds.
+func read(dir, prefix string, own *os.File) (out []record, err error) {
+	for _, path := range files(dir, prefix) {
+		if own != nil && own.Name() == path {
+			continue
+		}
+		f, r, err := open(path)
+		if err != nil {
+			return nil, err
+		}
+		_ = f.Close()
+		if r.pid != 0 {
+			out = append(out, r)
+		}
+	}
+	return out, nil
+}
+
+// open returns the content of a file. The pid is 0 when nobody uses the file.
+func open(path string) (*os.File, record, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, record{}, err
+	}
+	q := unix.Flock_t{Type: unix.F_WRLCK, Whence: io.SeekStart, Len: allBytes}
+	if err := retry(func() error { return unix.FcntlFlock(f.Fd(), unix.F_GETLK, &q) }); err != nil {
+		_ = f.Close()
+		return nil, record{}, err
+	}
+	if q.Type == unix.F_UNLCK {
+		return f, record{}, nil
+	}
+	r := record{}
+	data, err := io.ReadAll(f)
+	if err != nil {
+		_ = f.Close()
+		return nil, r, err
+	}
+	if json.Unmarshal(data, &r) != nil {
+		r = record{Command: "unknown command", Project: "unknown"} // the lock counts, not the text
+	}
+	r.pid = int(q.Pid)
+	return f, r, nil
+}
+
+// lock sets or drops an fcntl lock. ok is false when another process holds the bytes.
+func lock(fd uintptr, kind int16, start, length int64) (ok bool, err error) {
+	err = retry(func() error {
+		return unix.FcntlFlock(fd, unix.F_SETLK, &unix.Flock_t{Type: kind, Whence: io.SeekStart, Start: start, Len: length})
+	})
+	if errors.Is(err, unix.EAGAIN) || errors.Is(err, unix.EACCES) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+func retry(f func() error) error {
+	for {
+		if err := f(); !errors.Is(err, unix.EINTR) {
+			return err
+		}
+	}
+}
