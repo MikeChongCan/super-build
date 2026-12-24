@@ -107,14 +107,30 @@ The same script proves that:
 - `MARKETING_VERSION` in the config, and the path of the worktree in `Info.plist`, keep the hit rate at 95 % or more;
 - two worktrees with different local macros, built at the same time, each get their own macro;
 - two worktrees with the same folder name get different DerivedData;
-- `cache clean` keeps a folder that super-build did not create.
+- `cache clean` keeps a folder that super-build did not create;
+- `xcodebuild` keeps its build slot when super-build is killed, and the slot is free when `xcodebuild` is gone.
 
 ## How it works
 
 1. **One compilation cache.** All worktrees write to the same cache folder. Each worktree has its own DerivedData.
 2. **Equal paths.** super-build maps the worktree to `/^wt` and DerivedData to `/^dd` in the eyes of the compiler. Results show your real paths. For `lldb`, use the command in `paths.lldb_source_map`.
 3. **Shared host tools.** A Swift macro is a small program, and its binary is part of the cache key. super-build links macros and plugins into a shared folder, so all worktrees use the same binary. It does this only when all of them come from pinned remote packages, the folders of these packages have no changed or extra files, and every build setting and `xcodebuild` argument is known to be safe. When a local package has a macro or plugin, or when something is unknown, they stay in the worktree. That is correct but can have fewer hits. `host_tools.reason` in the result says why.
-4. **Locks.** Two builds in one worktree cannot run at the same time. The second one waits for 3 seconds and then stops with exit code 75. Different worktrees build in parallel.
+4. **Locks.** Two builds in one worktree cannot run at the same time. The second one waits for 3 seconds and then stops with exit code 75. Different worktrees build in parallel, up to the limit in the next point.
+5. **Build slots.** Only a few builds run at the same time on one Mac, and the others wait. See [Many builds on one Mac](#many-builds-on-one-mac).
+
+## Many builds on one Mac
+
+One build already starts a compiler for every core. When many agents and CI jobs build at once, every build gets slower, and tests fail only because of time. So super-build runs only a few builds of one user at the same time. The others wait in line.
+
+- **What counts:** `xcode build`, `test`, `build-for-testing`, `test-without-building`, `xcode run` until the app starts, `spm build` and `spm test`. Builds that do not use super-build do not count.
+- **How many:** one for every 8 cores and 16 GB of memory, the smaller number of both, and at least 1. A Mac with 18 cores and 128 GB runs 2. This rule is a careful guess and not a measurement. Set your own number with `max_parallel` in the user config or with `SUPER_BUILD_MAX_PARALLEL`. `0` means no limit.
+- **Order:** first come, first served. A CI job (`CI`, `GITLAB_CI` or `GITHUB_ACTIONS` is set) goes before other builds that came up to 10 minutes earlier. It does not go before older ones, so a steady flow of CI jobs cannot keep a build waiting forever.
+- **A waiting build says so** on stderr, at once and then every 20 seconds: its place, how long it waits, and which builds run. `timing.waited_ms` in the result has the time in line. `super-build doctor` shows all builds that run or wait.
+- **Time limits:** `--timeout` starts when the build has its slot. `--wait-timeout 30m` limits the time in line. After it the command stops with the error `slot_timeout` and exit code 75.
+- **Killed builds:** the slot is a kernel lock of the `xcodebuild` or `swift` process. It is free when this process ends, and nobody has to clean up. When somebody kills only super-build, the slot stays in use until the build ends. A helper process that lives longer than the build does not keep it.
+- **A build inside a build**, for example in a script phase, uses the slot of the outer build.
+
+The locks are in `~/Library/Application Support/super-build/slots`, for all cache folders. `SUPER_BUILD_SLOTS_DIR` selects another folder; only builds with the same folder share a limit. When the folder cannot be used, super-build prints a warning and builds without a limit.
 
 ## Limits
 
@@ -155,7 +171,7 @@ default_timeout = "15m"
 
 Host tools stay shared only with build settings that name no file, for example `SWIFT_VERSION`, `SWIFT_ACTIVE_COMPILATION_CONDITIONS`, `GCC_PREPROCESSOR_DEFINITIONS`, `MARKETING_VERSION` and the code signing settings, and only with plain values: no path, `$`, `@` or `{{worktree}}`. Every other setting still works, also one with a name of your own, but then the worktrees do not share host tools. Put such a setting in your Xcode target instead. super-build gives every build the setting `SUPER_BUILD_WORKTREE` with the path of the worktree. Use `$(SUPER_BUILD_WORKTREE)` in your `Info.plist` or in the settings of your target. This keeps the host tools shared. `build_settings` cannot change the settings that super-build needs for the cache, for example `COMPILATION_CACHE_CAS_PATH`.
 
-`~/.config/super-build/config.toml` has your own limits and trust choices. A project config cannot set them, so a project from a stranger cannot change the security or the disk limits of your Mac.
+`~/.config/super-build/config.toml` has your own limits and trust choices. A project config cannot set them, so a project from a stranger cannot change the security or the limits of your Mac.
 
 ```toml
 [cache]
@@ -163,6 +179,9 @@ cas_max_gb = 100      # delete the compilation cache above this size
 max_total_gb = 200    # limit for all DerivedData
 min_free_gb = 40      # keep this much free disk space
 max_idle_days = 14    # delete folders that nobody used for this time, or for one day when their worktree is deleted
+
+[builds]
+max_parallel = 2      # builds at the same time on this Mac, 0 = no limit
 
 [trust]
 skip_macro_validation = false
@@ -173,7 +192,7 @@ Flags win over `SUPER_BUILD_` variables, then comes the user config, then the de
 
 ## What it deletes
 
-By default, everything is in `~/Library/Caches/super-build`. A build starts the cleanup of old folders in the background when it ends, at most every 6 hours. Only when the disk has less than `min_free_gb`, the build cleans first and waits for it. See the plan first with `super-build cache clean --dry-run`.
+By default, all build data is in `~/Library/Caches/super-build`. A build starts the cleanup of old folders in the background when it ends, at most every 6 hours. Only when the disk has less than `min_free_gb`, the build cleans first and waits for it. See the plan first with `super-build cache clean --dry-run`.
 
 super-build deletes a folder only when all of this is true:
 

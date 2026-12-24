@@ -89,6 +89,7 @@ func TestProjectRejects(t *testing.T) {
 		"mapping setting":  {"version = 1\n[schemes.A.build_settings]\n\"SWIFT_OTHER_PREFIX_MAPPINGS[sdk=macosx*]\" = '/x'", "super-build sets SWIFT_OTHER_PREFIX_MAPPINGS"},
 		"own setting":      {"version = 1\n[schemes.A.build_settings]\nSUPER_BUILD_WORKTREE = '/x'", "super-build sets SUPER_BUILD_WORKTREE"},
 		"env name":         {"version = 1\n[schemes.A.build_env]\n'A B' = '1'", "not a valid name"},
+		"build slots":      {"version = 1\n[builds]\nmax_parallel = 9", "builds"},
 		"timeout":          {"version = 1\n[spm]\ndefault_timeout = 'soon'", "default_timeout"},
 		"two xcode values": {"version = 1\n[xcode]\nversion = '27'\nversion_file = 'x'", "not both"},
 	} {
@@ -161,7 +162,7 @@ func TestSettingsPrecedence(t *testing.T) {
 }
 
 func TestSettingsReject(t *testing.T) {
-	for _, text := range []string{"[cache]\nmin_free = 1", "[schemes.App]\nplatform = 'macos'", "[cache]\nmin_free_gb = -1"} {
+	for _, text := range []string{"[builds]\nmax_parallel = -1", "[cache]\nmin_free = 1", "[schemes.App]\nplatform = 'macos'", "[cache]\nmin_free_gb = -1"} {
 		_, err := LoadSettings(environment(t, text, nil))
 		wantCode(t, err, model.CodeConfig, "config.toml")
 	}
@@ -187,5 +188,46 @@ func TestAbsoluteEnv(t *testing.T) {
 	want := []string{"SUPER_BUILD_CACHE_ROOT=" + filepath.Join(dir, "cache"), "SUPER_BUILD_XCODE_CACHE_ROOT=", "XDG_CONFIG_HOME=/x", "SUPER_BUILD_CONFIGURATION=Debug", "OTHER=a"}
 	if !slices.Equal(got, want) {
 		t.Errorf("%q", got)
+	}
+}
+
+func TestMaxParallel(t *testing.T) {
+	for _, tc := range []struct{ cores, gb, want int }{{4, 8, 1}, {8, 16, 1}, {10, 64, 1}, {18, 128, 2}, {20, 24, 1}, {32, 512, 4}, {16, 0, 2}} {
+		if got := defaultMaxBuilds(tc.cores, uint64(tc.gb)<<30); got != tc.want {
+			t.Errorf("%d cores, %d GB: %d, want %d", tc.cores, tc.gb, got, tc.want)
+		}
+	}
+	user := "[builds]\nmax_parallel = 5"
+	for _, tc := range []struct {
+		vars map[string]string
+		want int
+	}{{nil, 5}, {map[string]string{"SUPER_BUILD_MAX_PARALLEL": "0"}, 0}} {
+		s, err := LoadSettings(environment(t, user, tc.vars))
+		if err != nil || s.MaxBuilds != tc.want {
+			t.Errorf("%v: %d, %v", tc.vars, s.MaxBuilds, err)
+		}
+	}
+	if s, err := LoadSettings(environment(t, "", nil)); err != nil || s.MaxBuilds < 1 {
+		t.Errorf("default: %d, %v", s.MaxBuilds, err)
+	}
+}
+
+// The line is the same for every cache folder.
+func TestSlotsDir(t *testing.T) {
+	getenv := environment(t, "", map[string]string{"SUPER_BUILD_XCODE_CACHE_ROOT": "/x", "SUPER_BUILD_CACHE_ROOT": "/y"})
+	s, err := LoadSettings(getenv)
+	if want := filepath.Join(getenv("HOME"), "Library", "Application Support", "super-build", "slots"); err != nil || s.SlotsDir != want {
+		t.Errorf("%s, %v", s.SlotsDir, err)
+	}
+}
+
+func TestIsCI(t *testing.T) {
+	for _, tc := range []struct {
+		name, value string
+		want        bool
+	}{{"CI", "true", true}, {"CI", "1", true}, {"CI", "false", false}, {"CI", "0", false}, {"GITLAB_CI", "true", true}, {"GITHUB_ACTIONS", "true", true}, {"OTHER", "true", false}} {
+		if s, err := LoadSettings(environment(t, "", map[string]string{tc.name: tc.value})); err != nil || s.CI != tc.want {
+			t.Errorf("%s=%s: %v, %v", tc.name, tc.value, s.CI, err)
+		}
 	}
 }

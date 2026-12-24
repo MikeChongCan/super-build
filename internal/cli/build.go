@@ -77,6 +77,9 @@ func (a *app) xcodeAction(action, short string) *cobra.Command {
 			if req.Timeout, err = a.duration("--timeout", a.timeout); err != nil {
 				return nil, err
 			}
+			if req.WaitTimeout, err = a.duration("--wait-timeout", a.waitTimeout); err != nil {
+				return nil, err
+			}
 			if req.LaunchTimeout, err = a.duration("--launch-timeout", launchTimeout); err != nil {
 				return nil, err
 			}
@@ -134,6 +137,9 @@ func (a *app) spmCmd() *cobra.Command {
 			RunE: a.work("spm_"+action, func(c *cobra.Command, args []string) (*model.Result, error) {
 				var err error
 				if req.Timeout, err = a.duration("--timeout", a.timeout); err != nil {
+					return nil, err
+				}
+				if req.WaitTimeout, err = a.duration("--wait-timeout", a.waitTimeout); err != nil {
 					return nil, err
 				}
 				req.ExtraArgs = args

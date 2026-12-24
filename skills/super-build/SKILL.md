@@ -23,6 +23,8 @@ bash "$TMPDIR/super-build-install.sh"
 - Read `ok`, `error_code`, `message` and `next_steps` first. `next_steps` has exact commands or edits. Do the first one that fits.
 - Do not pass `-derivedDataPath`. super-build gives each worktree its own folder.
 - One worktree can run one build at a time. Different worktrees can build at the same time.
+- Only a few builds run at the same time on one Mac. The others wait in line and say so on stderr every 20 seconds: `waiting for a build slot: place 2 of 3 in line`. This is not a hang. Do not stop the command and do not start it again: you would lose your place. `super-build doctor` shows who runs and who waits.
+- `--timeout` starts when the build has its slot. Your own limit for the command must also have time for the line. To give up earlier, use `--wait-timeout 30m`.
 - The complete log is in `paths.raw_log_path`. Read it only when `errors` is not enough.
 
 ## Workflow
@@ -47,13 +49,14 @@ super-build xcode build --scheme App --configuration Release -- -quiet
 
 - `errors`, `failing_tests`, `warnings`: the first ones. `summary` has the totals and the number of omitted ones.
 - `cache.hit_rate_pct`: near 100 in a second worktree with the same source.
+- `timing.waited_ms`: time in line. `timing.duration_ms` includes it.
 - `host_tools.state`: `shared` is the fastest. `isolated` is correct but has a lower hit rate; `reason` says why. When it names a build setting, put that setting in the Xcode target and not in `build_settings` or after `--`. For the worktree path, use `$(SUPER_BUILD_WORKTREE)` in Info.plist or target settings, not `{{worktree}}` in `build_settings`. `unused`: no Swift packages.
 
 ## Exit codes
 
 - 0: success
 - 2: wrong usage or config, or `ambiguous`: choose one of `candidates`
-- 75: `busy`: another run uses the same folder. Wait and run the same command again
+- 75: `busy`: another run uses the same folder. Wait and run the same command again. `slot_timeout`: no build slot was free within `--wait-timeout`, and nothing was built
 - 124: timeout. Use a larger `--timeout 30m`
 - other: the code of xcodebuild, swift or the app launcher
 
@@ -70,4 +73,4 @@ super-build xcode build --scheme App --configuration Release -- -quiet
 
 - `super-build schema`: every command, flag, error code, result field and config key as JSON.
 - `super-build targets list`: schemes, packages, simulators and devices.
-- `super-build mcp`: the same functions as an MCP server, for agents without a shell. Use `job_start` there for long builds. After `job_cancel`, the state is `cancelling` until all processes ended, then `cancelled`.
+- `super-build mcp`: the same functions as an MCP server, for agents without a shell. Use `job_start` there for long builds. `progress` in `job_status` says when a job waits for a build slot. After `job_cancel`, the state is `cancelling` until all processes ended, then `cancelled`.

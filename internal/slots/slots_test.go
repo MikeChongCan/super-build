@@ -1,0 +1,426 @@
+package slots
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/MikeChongCan/super-build/internal/model"
+	"github.com/MikeChongCan/super-build/internal/paths"
+)
+
+// The tests run the real CLI, because the locks belong to processes. Only `xcrun swift` is a script.
+var cli string
+
+func TestMain(m *testing.M) {
+	os.Exit(func() int {
+		dir, err := os.MkdirTemp("", "super-build-slots-")
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+		defer os.RemoveAll(dir)
+		cli = filepath.Join(dir, "super-build")
+		if out, err := exec.Command("go", "build", "-o", cli, "../../cmd/super-build").CombinedOutput(); err != nil {
+			fmt.Fprintf(os.Stderr, "build the CLI: %v\n%s", err, out)
+			return 1
+		}
+		return m.Run()
+	}())
+}
+
+func write(t *testing.T, path, text string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(text), 0o755); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// mac is one user with one line for builds.
+type mac struct {
+	t    *testing.T
+	tmp  string
+	dir  string
+	vars []string
+}
+
+func newMac(t *testing.T) *mac {
+	t.Helper()
+	t.Parallel()
+	m := &mac{t: t, tmp: paths.AbsReal(t.TempDir())}
+	m.dir = filepath.Join(m.tmp, "slots")
+	write(t, filepath.Join(m.tmp, "dev", "usr", "bin", "xcodebuild"), "")
+	// A build writes its pid, and ends when its project has the file "go".
+	write(t, filepath.Join(m.tmp, "bin", "xcrun"), `#!/bin/sh
+name=$(basename "$PWD")
+echo "$name" >> "$TMP_ROOT/order"
+[ ! -f before ] || . ./before
+echo $$ > pid.new && mv pid.new pid
+while [ ! -e go ]; do sleep 0.05; done
+`)
+	m.vars = []string{
+		"HOME=" + m.tmp, "PATH=" + filepath.Join(m.tmp, "bin") + ":/usr/bin:/bin", "TMP_ROOT=" + m.tmp, "CLI=" + cli,
+		"DEVELOPER_DIR=" + filepath.Join(m.tmp, "dev"), "SUPER_BUILD_SLOTS_DIR=" + m.dir, "SUPER_BUILD_MAX_PARALLEL=1",
+		"SUPER_BUILD_KILL_GRACE_MS=500",
+	}
+	return m
+}
+
+func (m *mac) path(name, file string) string { return filepath.Join(m.tmp, name, file) }
+
+// let ends the build of a project, also before it starts.
+func (m *mac) let(name string) { write(m.t, m.path(name, "go"), "") }
+
+type output struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (o *output) Write(p []byte) (int, error) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.buf.Write(p)
+}
+
+func (o *output) String() string {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.buf.String()
+}
+
+type build struct {
+	m              *mac
+	name           string
+	cmd            *exec.Cmd
+	stdout, stderr output
+}
+
+// start runs `spm build` in the project name. Words with "=" are variables, the others are flags.
+func (m *mac) start(name string, words ...string) *build {
+	m.t.Helper()
+	write(m.t, m.path(name, "Package.swift"), "")
+	write(m.t, m.path(name, ".git"), "")
+	b := &build{m: m, name: name, cmd: exec.Command(cli, "spm", "build", "--json")}
+	b.cmd.Dir, b.cmd.Env = filepath.Join(m.tmp, name), slices.Clone(m.vars)
+	for _, w := range words {
+		if strings.HasPrefix(w, "-") {
+			b.cmd.Args = append(b.cmd.Args, w)
+		} else {
+			b.cmd.Env = append(b.cmd.Env, w)
+		}
+	}
+	b.cmd.Stdout, b.cmd.Stderr = &b.stdout, &b.stderr
+	b.cmd.WaitDelay = time.Second // a build that lives on keeps the pipes
+	if err := b.cmd.Start(); err != nil {
+		m.t.Fatal(err)
+	}
+	m.t.Cleanup(func() {
+		_ = b.cmd.Process.Kill()
+		m.let(name) // the build may live on
+	})
+	return b
+}
+
+func (m *mac) until(what string, f func() bool) {
+	m.t.Helper()
+	for deadline := time.Now().Add(40 * time.Second); !f(); time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			order, _ := os.ReadFile(filepath.Join(m.tmp, "order"))
+			m.t.Fatalf("never happened: %s; order %q, status %+v", what, order, m.status())
+		}
+	}
+}
+
+// builds waits until the build itself runs, and returns its pid.
+func (b *build) builds() (pid int) {
+	b.m.t.Helper()
+	b.m.until(b.name+" builds", func() bool {
+		data, _ := os.ReadFile(b.m.path(b.name, "pid"))
+		_, err := fmt.Sscan(string(data), &pid)
+		return err == nil
+	})
+	return pid
+}
+
+func (b *build) waits() {
+	b.m.t.Helper()
+	b.m.until(b.name+" waits", func() bool { return strings.Contains(b.stderr.String(), "waiting for a build slot") })
+}
+
+func (b *build) kill() {
+	b.m.t.Helper()
+	if err := b.cmd.Process.Kill(); err != nil {
+		b.m.t.Fatal(err)
+	}
+	_ = b.cmd.Wait()
+}
+
+func (b *build) result() *model.Result {
+	b.m.t.Helper()
+	_ = b.cmd.Wait()
+	var r model.Result
+	if err := json.Unmarshal([]byte(b.stdout.String()), &r); err != nil {
+		b.m.t.Fatalf("%s: %v in %q, stderr %s", b.name, err, b.stdout.String(), b.stderr.String())
+	}
+	return &r
+}
+
+func (b *build) succeeds() *model.Result {
+	b.m.t.Helper()
+	r := b.result()
+	if !r.OK {
+		b.m.t.Errorf("%s: %+v\n%s", b.name, r, b.stderr.String())
+	}
+	return r
+}
+
+func (m *mac) status() *model.SlotsReport {
+	m.t.Helper()
+	cmd := exec.Command(cli, "doctor", "--json")
+	cmd.Dir, cmd.Env = m.tmp, m.vars
+	out, _ := cmd.Output()
+	var r model.Result
+	if err := json.Unmarshal(out, &r); err != nil || r.Doctor == nil || r.Doctor.Slots == nil {
+		m.t.Fatalf("doctor: %v in %s", err, out)
+	}
+	return r.Doctor.Slots
+}
+
+func (m *mac) order() string {
+	data, _ := os.ReadFile(filepath.Join(m.tmp, "order"))
+	return strings.Join(strings.Fields(string(data)), " ")
+}
+
+func alive(pid int) bool { return syscall.Kill(pid, 0) == nil }
+
+func TestSecondBuildWaits(t *testing.T) {
+	m := newMac(t)
+	a := m.start("a")
+	pid := a.builds()
+	b := m.start("b", "SUPER_BUILD_CACHE_ROOT="+filepath.Join(m.tmp, "other-cache"))
+	b.waits()
+	if s := b.stderr.String(); !strings.Contains(s, "place 1 of 1 in line") || !strings.Contains(s, "running: spm build in a since ") {
+		t.Errorf("stderr: %s", s)
+	}
+	s := m.status()
+	if s.Limit != 1 || len(s.Running) != 1 || len(s.Waiting) != 1 || s.Running[0].Project != "a" || s.Running[0].PID != a.cmd.Process.Pid ||
+		s.Waiting[0].Project != "b" || s.Waiting[0].PID != b.cmd.Process.Pid || s.Waiting[0].Command != "spm build" {
+		t.Errorf("status: %+v", s)
+	}
+	m.let("b")
+	if !alive(pid) || m.order() != "a" {
+		t.Errorf("b did not wait: %s", m.order())
+	}
+	m.let("a")
+	if r := a.succeeds(); r.Timing.WaitedMS != 0 || a.stderr.String() == "" || strings.Contains(a.stderr.String(), "slot") {
+		t.Errorf("a did not wait: %+v, %s", r.Timing, a.stderr.String())
+	}
+	if r := b.succeeds(); r.Timing.WaitedMS <= 0 || r.Timing.WaitedMS > r.Timing.DurationMS || !strings.Contains(b.stderr.String(), "got a build slot after") {
+		t.Errorf("b: %+v, %s", r.Timing, b.stderr.String())
+	}
+	if s := m.status(); len(s.Running)+len(s.Waiting) != 0 {
+		t.Errorf("after the builds: %+v", s)
+	}
+}
+
+func TestLimitOfTwo(t *testing.T) {
+	m := newMac(t)
+	m.vars = append(m.vars, "SUPER_BUILD_MAX_PARALLEL=2")
+	a, b := m.start("a"), m.start("b")
+	a.builds()
+	b.builds()
+	c := m.start("c")
+	c.waits()
+	m.start("d", "SUPER_BUILD_MAX_PARALLEL=0").builds() // no limit
+	m.let("b")
+	c.builds()
+}
+
+// The slot belongs to the build and not to super-build, and not to the helpers of the build.
+func TestKilledHolder(t *testing.T) {
+	m := newMac(t)
+	write(t, m.path("a", "before"), "sleep 60 & echo $! > helper\n") // it has all open files of the build
+	a := m.start("a")
+	pid := a.builds()
+	b := m.start("b")
+	b.waits()
+	a.kill()
+	time.Sleep(3 * pollInterval)
+	if s := m.status(); !alive(pid) || m.order() != "a" || len(s.Running) != 1 || s.Running[0].PID != pid || s.Running[0].Project != "a" {
+		t.Fatalf("the build of the killed super-build has no slot: alive %v, order %s, %+v", alive(pid), m.order(), s)
+	}
+	m.let("a")
+	b.builds()
+	var helper int
+	data, _ := os.ReadFile(m.path("a", "helper"))
+	if _, err := fmt.Sscan(string(data), &helper); err != nil || !alive(helper) {
+		t.Errorf("the helper %d does not run, so this test proves nothing: %v", helper, err)
+	}
+	_ = syscall.Kill(helper, syscall.SIGKILL)
+	m.let("b")
+	b.succeeds()
+}
+
+func TestKilledBuildAndHolder(t *testing.T) {
+	m := newMac(t)
+	a := m.start("a")
+	pid := a.builds()
+	b := m.start("b")
+	b.waits()
+	a.kill()
+	if err := syscall.Kill(pid, syscall.SIGKILL); err != nil {
+		t.Fatal(err)
+	}
+	b.builds()
+}
+
+func TestKilledWaiter(t *testing.T) {
+	m := newMac(t)
+	a := m.start("a")
+	a.builds()
+	b := m.start("b")
+	b.waits()
+	c := m.start("c")
+	c.waits()
+	if s := c.stderr.String(); !strings.Contains(s, "place 2 of 2") {
+		t.Errorf("c: %s", s)
+	}
+	b.kill()
+	if s := m.status(); len(s.Waiting) != 1 || s.Waiting[0].Project != "c" {
+		t.Errorf("status: %+v", s)
+	}
+	m.let("a")
+	c.builds()
+	if m.order() != "a c" {
+		t.Errorf("order: %s", m.order())
+	}
+}
+
+func TestCIFirst(t *testing.T) {
+	m := newMac(t)
+	m.start("a").builds()
+	var all []*build
+	for _, name := range []string{"b", "c"} {
+		m.let(name)
+		b := m.start(name)
+		b.waits()
+		all = append(all, b)
+	}
+	m.let("ci")
+	ci := m.start("ci", "GITLAB_CI=true")
+	ci.waits()
+	if s := m.status(); len(s.Waiting) != 3 || s.Waiting[0].Project != "ci" || !s.Waiting[0].CI || s.Waiting[1].CI {
+		t.Errorf("status: %+v", s)
+	}
+	m.let("a")
+	for _, b := range append(all, ci) {
+		b.succeeds()
+	}
+	if m.order() != "a ci b c" {
+		t.Errorf("order: %s", m.order())
+	}
+}
+
+func TestOrder(t *testing.T) {
+	at := func(minute int, ci bool) record {
+		return record{Since: time.Unix(0, 0).Add(time.Duration(minute) * time.Minute), CI: ci}
+	}
+	line := []record{at(11, true), at(3, false), at(9, true), at(0, false)}
+	inOrder(line)
+	// The build of minute 0 is behind the CI job of minute 9, but not behind the one of minute 11.
+	if want := []record{at(9, true), at(0, false), at(11, true), at(3, false)}; !slices.Equal(line, want) {
+		t.Errorf("%v", line)
+	}
+}
+
+// A build in a build must not wait for its parent, also in another project.
+func TestNestedBuild(t *testing.T) {
+	m := newMac(t)
+	write(t, m.path("inner", "Package.swift"), "")
+	write(t, m.path("inner", ".git"), "")
+	m.let("inner")
+	write(t, m.path("a", "before"), `"$CLI" spm build --json --repo ../inner --wait-timeout 20s > inner.json 2> inner.log || exit 9`+"\n")
+	a := m.start("a")
+	a.builds()
+	b := m.start("b")
+	b.waits()
+	m.let("a")
+	a.succeeds()
+	m.let("b")
+	b.succeeds()
+	if m.order() != "a inner b" {
+		t.Errorf("order: %s", m.order())
+	}
+	// The variable alone gives no slot: the build that set it is gone.
+	c := m.start("c")
+	c.builds()
+	m.start("d", "SUPER_BUILD_SLOT="+filepath.Join(m.tmp, "a")).waits()
+}
+
+func TestTimeouts(t *testing.T) {
+	m := newMac(t)
+	m.start("a").builds()
+	b := m.start("b", "--timeout=3s")
+	b.waits()
+	r := m.start("c", "--wait-timeout=1s").result()
+	if r.ErrorCode != model.CodeSlotTimeout || r.ExitCode != model.ExitLockBusy || r.Timing.WaitedMS < 1000 || !strings.Contains(r.Message, "spm build in a") {
+		t.Errorf("wait timeout: %+v", r)
+	}
+	time.Sleep(3 * time.Second)
+	m.let("a")
+	b.builds() // it waited longer than its --timeout
+	if r := b.result(); r.ErrorCode != model.CodeTimeout || r.Timing.WaitedMS < 3000 {
+		t.Errorf("the timeout does not count after the wait: %+v %+v", r, r.Timing)
+	}
+}
+
+func TestCancelledWaiter(t *testing.T) {
+	m := newMac(t)
+	m.start("a").builds()
+	b := m.start("b")
+	b.waits()
+	_ = b.cmd.Process.Signal(syscall.SIGTERM)
+	if r := b.result(); r.ErrorCode != model.CodeCancelled || r.ExitCode != 130 {
+		t.Errorf("%+v", r)
+	}
+}
+
+func TestFolderCannotBeUsed(t *testing.T) {
+	m := newMac(t)
+	write(t, m.dir, "a file")
+	m.let("a")
+	a := m.start("a")
+	a.succeeds()
+	if s := a.stderr.String(); strings.Count(s, "warning: this build runs without a limit") != 1 {
+		t.Errorf("stderr: %s", s)
+	}
+}
+
+func TestReportsAgain(t *testing.T) {
+	m := newMac(t)
+	m.start("a").builds()
+	defer func(d time.Duration) { reportInterval = d }(reportInterval)
+	reportInterval = 600 * time.Millisecond
+	var lines []string
+	_, err := Acquire(context.Background(), Options{Dir: m.dir, Max: 1, WaitLimit: 3 * time.Second, Say: func(format string, args ...any) {
+		lines = append(lines, fmt.Sprintf(format, args...))
+	}}, "spm build", "/x/b")
+	var e *model.Error
+	if !errors.As(err, &e) || e.Code != model.CodeSlotTimeout || len(lines) < 2 || !strings.Contains(lines[0], "waited 0s") {
+		t.Errorf("%v, %q", err, lines)
+	}
+}

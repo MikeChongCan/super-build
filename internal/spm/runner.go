@@ -31,7 +31,8 @@ type RunRequest struct {
 	Triple      string
 	BuildSystem string
 	Jobs        int
-	Timeout     time.Duration
+	Timeout     time.Duration // for the work, without the time in the line for a slot
+	WaitTimeout time.Duration // for the line; 0: no limit
 	ExtraArgs   []string
 	DryRun      bool
 }
@@ -132,9 +133,6 @@ func execute(ctx context.Context, env *xcode.Env, req RunRequest, progress io.Wr
 		return nil
 	}
 
-	ctx, cancel := xcode.WithTimeLimit(ctx, "swift "+req.Action, timeout)
-	defer cancel()
-
 	// Two complete test runs at the same time make tests with time limits fail.
 	if req.Action == "test" && req.Filter == "" && !contains(req.ExtraArgs, "--filter") {
 		lock, err := env.Store.LockMachine("spm-test", "the complete swift test run", 0)
@@ -143,6 +141,19 @@ func execute(ctx context.Context, env *xcode.Env, req RunRequest, progress io.Wr
 		}
 		defer lock.Release()
 	}
+
+	waiting := time.Now()
+	slot, err := env.TakeSlot(ctx, "spm "+req.Action, req.WaitTimeout, progress)
+	if err != nil {
+		res.Timing.WaitedMS = time.Since(waiting).Milliseconds()
+		return err
+	}
+	defer slot.Release()
+	if slot != nil {
+		res.Timing.WaitedMS = slot.Waited.Milliseconds()
+	}
+	ctx, cancel := xcode.WithTimeLimit(ctx, "swift "+req.Action, timeout)
+	defer cancel()
 
 	logs := xcode.LogUnit("spm", dir)
 	lock, err := env.Store.LockShared(cache.Logs, logs, 5*time.Second)
@@ -171,8 +182,9 @@ func execute(ctx context.Context, env *xcode.Env, req RunRequest, progress io.Wr
 	fmt.Fprintf(progress, "super-build: log %s\nsuper-build: swift %s, package %s\n", logPath, req.Action, name)
 
 	parser := logparse.New(logparse.Options{RepoRoot: env.RepoRoot, TailLines: env.Settings.TailLines})
+	command, args := slot.Command(argv[0], argv[1:])
 	run, runErr, logErr := logparse.Run(ctx, parser, logFile, proc.RunOptions{
-		Name: argv[0], Args: argv[1:], Dir: dir, Env: xcode.EnvWithDeveloperDir(nil, sel.DeveloperDir),
+		Name: command, Args: args, Dir: dir, Env: append(xcode.EnvWithDeveloperDir(nil, sel.DeveloperDir), slot.Env()...),
 	})
 	parser.ApplyToResult(res, run.ExitCode)
 	res.ExitCode = run.ExitCode

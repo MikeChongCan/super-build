@@ -23,6 +23,7 @@ const (
 	CodePathHasSpace      ErrorCode = "path_has_space"
 	CodeCacheLayout       ErrorCode = "cache_layout"
 	CodeBusy              ErrorCode = "busy"
+	CodeSlotTimeout       ErrorCode = "slot_timeout"
 	CodeMacroNotTrusted   ErrorCode = "macro_not_trusted"
 	CodeBuildFailed       ErrorCode = "build_failed"
 	CodeTestFailed        ErrorCode = "test_failed"
@@ -68,6 +69,7 @@ var ErrorInfos = []ErrorInfo{
 	{CodePathHasSpace, ExitUsage, "A path has a space, and path mapping cannot work with spaces.", []string{"Move the worktree to a path without spaces, or set `prefix_mapping = false` for the scheme in .super-build.toml"}},
 	{CodeCacheLayout, ExitUsage, "Cache folders overlap, or the cache folder cannot be used.", []string{"super-build doctor"}},
 	{CodeBusy, ExitLockBusy, "Another super-build process uses the same folder.", []string{"Wait for the other run to finish, then run the same command again"}},
+	{CodeSlotTimeout, ExitLockBusy, "Other builds used all build slots for longer than --wait-timeout. Nothing was built.", []string{"Run the same command again with a larger --wait-timeout, or without it", "super-build doctor"}},
 	{CodeMacroNotTrusted, ChildExitCode, "Xcode needs approval for a Swift macro or package plugin.", nil},
 	{CodeBuildFailed, ChildExitCode, "The build failed.", nil},
 	{CodeTestFailed, ChildExitCode, "A test failed, or the test build failed.", nil},

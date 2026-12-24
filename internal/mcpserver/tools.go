@@ -33,10 +33,11 @@ type targetInput struct {
 type xcodeInput struct {
 	repoInput
 	targetInput
-	DryRun       bool     `json:"dry_run,omitempty" jsonschema:"Return the xcodebuild command and change nothing"`
-	CacheRemarks *bool    `json:"cache_remarks,omitempty" jsonschema:"Write one cache hit or miss per task to the raw log"`
-	ExtraArgs    []string `json:"extra_args,omitempty" jsonschema:"More arguments for xcodebuild"`
-	TimeoutSec   int      `json:"timeout_sec,omitempty" jsonschema:"Stop after this many seconds. Default: no limit"`
+	DryRun         bool     `json:"dry_run,omitempty" jsonschema:"Return the xcodebuild command and change nothing"`
+	CacheRemarks   *bool    `json:"cache_remarks,omitempty" jsonschema:"Write one cache hit or miss per task to the raw log"`
+	ExtraArgs      []string `json:"extra_args,omitempty" jsonschema:"More arguments for xcodebuild"`
+	TimeoutSec     int      `json:"timeout_sec,omitempty" jsonschema:"Stop after this many seconds. The time in the line for a build slot does not count. Default: no limit"`
+	WaitTimeoutSec int      `json:"wait_timeout_sec,omitempty" jsonschema:"Give up when no build slot is free after this many seconds. Default: no limit"`
 }
 
 type xcodeTestInput struct {
@@ -64,14 +65,15 @@ type xcodeRunInput struct {
 
 type spmInput struct {
 	repoInput
-	Package     string   `json:"package,omitempty" jsonschema:"Package name in packages_dir of .super-build.toml"`
-	PackagePath string   `json:"package_path,omitempty" jsonschema:"Package folder, relative to the repository root. Default: the repository root"`
-	Triple      string   `json:"triple,omitempty" jsonschema:"Target triple, for example x86_64-apple-macosx15.0"`
-	BuildSystem string   `json:"build_system,omitempty" jsonschema:"SwiftPM build system: native or swiftbuild"`
-	Jobs        int      `json:"jobs,omitempty" jsonschema:"Number of parallel build jobs. Default: decided by swift"`
-	DryRun      bool     `json:"dry_run,omitempty" jsonschema:"Return the swift command and run nothing"`
-	ExtraArgs   []string `json:"extra_args,omitempty" jsonschema:"More arguments for swift"`
-	TimeoutSec  int      `json:"timeout_sec,omitempty" jsonschema:"Stop after this many seconds. Default: from the config, else no limit"`
+	Package        string   `json:"package,omitempty" jsonschema:"Package name in packages_dir of .super-build.toml"`
+	PackagePath    string   `json:"package_path,omitempty" jsonschema:"Package folder, relative to the repository root. Default: the repository root"`
+	Triple         string   `json:"triple,omitempty" jsonschema:"Target triple, for example x86_64-apple-macosx15.0"`
+	BuildSystem    string   `json:"build_system,omitempty" jsonschema:"SwiftPM build system: native or swiftbuild"`
+	Jobs           int      `json:"jobs,omitempty" jsonschema:"Number of parallel build jobs. Default: decided by swift"`
+	DryRun         bool     `json:"dry_run,omitempty" jsonschema:"Return the swift command and run nothing"`
+	ExtraArgs      []string `json:"extra_args,omitempty" jsonschema:"More arguments for swift"`
+	TimeoutSec     int      `json:"timeout_sec,omitempty" jsonschema:"Stop after this many seconds. The time in the line for a build slot does not count. Default: from the config, else no limit"`
+	WaitTimeoutSec int      `json:"wait_timeout_sec,omitempty" jsonschema:"Give up when no build slot is free after this many seconds. Default: no limit"`
 }
 
 type spmBuildInput struct {
@@ -180,6 +182,7 @@ func (in xcodeInput) add(a *args) {
 	in.repoInput.add(a)
 	in.targetInput.add(a)
 	a.num("--timeout", in.TimeoutSec)
+	a.num("--wait-timeout", in.WaitTimeoutSec)
 	a.state("--cache-remarks", in.CacheRemarks)
 	a.bool("--dry-run", in.DryRun)
 }
@@ -187,6 +190,7 @@ func (in xcodeInput) add(a *args) {
 func (in spmInput) add(a *args) {
 	in.repoInput.add(a)
 	a.num("--timeout", in.TimeoutSec)
+	a.num("--wait-timeout", in.WaitTimeoutSec)
 	a.str("--package", in.Package)
 	a.str("--package-path", in.PackagePath)
 	a.str("--triple", in.Triple)
@@ -310,7 +314,7 @@ var childTools = []childTool{
 		a.ptr("--host-tools-max-gb", in.HostToolsMaxGB)
 		return *a
 	}),
-	tool("doctor", "Check the config, Xcode, the paths and the disk", false, func(in repoInput) []string {
+	tool("doctor", "Check the config, Xcode, the paths and the disk, and show which builds run and wait on this Mac", false, func(in repoInput) []string {
 		a := command("doctor")
 		in.add(a)
 		return *a

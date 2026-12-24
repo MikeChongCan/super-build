@@ -15,6 +15,7 @@ import (
 	"github.com/MikeChongCan/super-build/internal/config"
 	"github.com/MikeChongCan/super-build/internal/device"
 	"github.com/MikeChongCan/super-build/internal/model"
+	"github.com/MikeChongCan/super-build/internal/slots"
 	"github.com/MikeChongCan/super-build/internal/spm"
 	"github.com/MikeChongCan/super-build/internal/xcode"
 )
@@ -81,6 +82,18 @@ func Run(repo string, getenv func(string) string) *model.Result {
 		disk.Message += fmt.Sprintf(", and min_free_gb is %d, so every build cleans the cache", settings.Limits.MinFreeGB)
 	}
 	rep.Checks = append(rep.Checks, disk)
+
+	builds := model.DoctorCheck{Name: "build_slots", Status: "ok", Message: "no limit for parallel builds"}
+	if settings.MaxBuilds > 0 {
+		var err error
+		rep.Slots, err = slots.Status(context.Background(), settings.SlotsDir, settings.MaxBuilds)
+		builds.Message = fmt.Sprintf("%d of %d in use, %d waiting", len(rep.Slots.Running), settings.MaxBuilds, len(rep.Slots.Waiting))
+		if err != nil {
+			builds.Status, builds.Message = "warn", "builds run without a limit: "+err.Error()
+			builds.Fix = "Make " + settings.SlotsDir + " writable, or set SUPER_BUILD_SLOTS_DIR"
+		}
+	}
+	rep.Checks = append(rep.Checks, builds)
 
 	var steps []string
 	problems := 0

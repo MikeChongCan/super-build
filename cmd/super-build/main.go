@@ -10,9 +10,11 @@ import (
 	"github.com/MikeChongCan/super-build/internal/cli"
 	"github.com/MikeChongCan/super-build/internal/mcpserver"
 	"github.com/MikeChongCan/super-build/internal/proc"
+	"github.com/MikeChongCan/super-build/internal/slots"
 )
 
 func main() {
+	slots.Exec(os.Args[1:]) // before the signal handlers: the build must get the signals
 	ctx, stop := proc.WithSignalContext(context.Background())
 	defer stop()
 	_, ttyErr := unix.IoctlGetTermios(int(os.Stdout.Fd()), terminalGetAttributes)

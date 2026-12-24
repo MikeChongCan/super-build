@@ -4,6 +4,17 @@ All important changes are in this file. The format is [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+### Added
+
+- Only a few builds and tests run at the same time on one Mac, and the others wait in line. The default is one for every 8 cores and 16 GB of memory, at least 1. Change it with `[builds] max_parallel` in the user config or with `SUPER_BUILD_MAX_PARALLEL`; `0` turns the limit off. CI jobs go before other builds that came up to 10 minutes earlier.
+- A waiting build prints its place and the running builds to stderr, at once and then every 20 seconds. `timing.waited_ms` has the time in line, and `progress` in the MCP job state has the last progress line.
+- `--wait-timeout` limits the time in line. The new error is `slot_timeout`, with exit code 75.
+- `super-build doctor` shows which builds run and which wait.
+
+### Changed
+
+- `--timeout` starts when the build has its slot. Finding the project and the platform before that has its own limit of the same length.
+
 ## [0.3.0] - 2026-12-24
 
 ### Changed

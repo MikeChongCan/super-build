@@ -60,6 +60,7 @@ func fakeCLI(t *testing.T) string {
 	writeScript(t, bin, `case "$*" in
 *SLOW*) exec sleep 30 ;;
 *PROGRESS*) sleep 0.4 ;;
+*WAIT*) echo "super-build: waiting for a build slot: place 1" >&2; echo "other text" >&2; exec sleep 30 ;;
 *CRASH*) echo "panic: broken" >&2; exit 3 ;;
 *FAIL*) echo '{"schema_version":1,"ok":false,"exit_code":65,"error_code":"build_failed","message":"no","operation":"xcode_build"}'; exit 65 ;;
 esac
@@ -521,5 +522,23 @@ func TestCancelStopsTheBuildBeforeItReleasesTheLock(t *testing.T) {
 				t.Errorf("the CLI must end on its own: signal %v, result %+v", signal, result)
 			}
 		})
+	}
+}
+
+func TestJobSaysThatItWaits(t *testing.T) {
+	c := connect(t, Options{ExecPath: fakeCLI(t)}, nil)
+	var job model.JobSnapshot
+	c.call("job_start", map[string]any{"tool": "xcode_build", "args": scheme("WAIT")}, &job)
+	for deadline := time.Now().Add(20 * time.Second); job.Progress == "" && time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		c.call("job_status", map[string]any{"job_id": job.JobID}, &job)
+	}
+	if job.State != model.JobRunning || job.Progress != "waiting for a build slot: place 1" {
+		t.Errorf("%+v", job)
+	}
+	id := job.JobID
+	job = model.JobSnapshot{}
+	c.call("job_cancel", map[string]any{"job_id": id}, &job)
+	if job.State != model.JobCancelled || job.Progress != "" {
+		t.Errorf("after the end: %+v", job)
 	}
 }
