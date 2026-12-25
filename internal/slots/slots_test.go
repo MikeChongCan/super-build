@@ -64,13 +64,13 @@ func newMac(t *testing.T) *mac {
 	m := &mac{t: t, tmp: paths.AbsReal(t.TempDir())}
 	m.dir = filepath.Join(m.tmp, "slots")
 	write(t, filepath.Join(m.tmp, "dev", "usr", "bin", "xcodebuild"), "")
-	// A build writes its pid, and ends when its project has the file "go".
+	// A build writes its pid, and ends when its project has the file "go", or when the test is over.
 	write(t, filepath.Join(m.tmp, "bin", "xcrun"), `#!/bin/sh
 name=$(basename "$PWD")
 echo "$name" >> "$TMP_ROOT/order"
 [ ! -f before ] || . ./before
 echo $$ > pid.new && mv pid.new pid
-while [ ! -e go ]; do sleep 0.05; done
+while [ ! -e go ] && [ -d "$TMP_ROOT" ]; do sleep 0.05; done
 `)
 	m.vars = []string{
 		"HOME=" + m.tmp, "PATH=" + filepath.Join(m.tmp, "bin") + ":/usr/bin:/bin", "TMP_ROOT=" + m.tmp, "CLI=" + cli,
