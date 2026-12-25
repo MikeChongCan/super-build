@@ -4,6 +4,8 @@ All important changes are in this file. The format is [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-25
+
 ### Added
 
 - `super-build slot -- COMMAND` waits for a build slot and then runs any command in it, for example a CI script that calls `xcodebuild`. The command replaces super-build, so output and exit code are its own.
