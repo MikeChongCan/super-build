@@ -85,7 +85,7 @@ Agents: run "super-build skill" for the workflow and "super-build schema" for al
 		return nil
 	}
 	root.AddCommand(
-		a.initCmd(), a.xcodeCmd(), a.spmCmd(), a.targetsCmd(), a.appCmd(), a.cacheCmd(), a.doctorCmd(),
+		a.initCmd(), a.xcodeCmd(), a.spmCmd(), a.slotCmd(), a.targetsCmd(), a.appCmd(), a.cacheCmd(), a.doctorCmd(),
 		a.schemaCmd(), a.skillCmd(), a.mcpCmd(), a.versionCmd(),
 	)
 	for _, cmd := range root.Commands() {

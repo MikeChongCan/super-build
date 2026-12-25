@@ -2,6 +2,7 @@ package cli
 
 import (
 	"errors"
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -167,6 +168,40 @@ func (a *app) spmCmd() *cobra.Command {
 		cmd.AddCommand(sub)
 	}
 	return cmd
+}
+
+// slotCmd runs a build that does not use super-build inside the same limit.
+func (a *app) slotCmd() *cobra.Command {
+	return &cobra.Command{
+		Use: "slot -- COMMAND [arguments]", Short: "Wait for a build slot, then run any command in it",
+		Long: `Wait for a build slot, then run any command in it, for example a script that calls xcodebuild.
+
+The command replaces super-build: output and exit code are its own. A super-build command that it
+starts uses the same slot. There is a JSON result only when the command did not start.`,
+		RunE: a.work("slot", func(c *cobra.Command, args []string) (*model.Result, error) {
+			if c.ArgsLenAtDash() != 0 || len(args) == 0 {
+				return nil, model.Errorf(model.CodeUsage, "slot needs a command after --").
+					Steps("super-build slot -- ./build.sh")
+			}
+			if a.timeout != "" {
+				return nil, model.Errorf(model.CodeUsage, "slot has no --timeout, because the command replaces super-build")
+			}
+			limit, err := a.duration("--wait-timeout", a.waitTimeout)
+			if err != nil {
+				return nil, err
+			}
+			env, err := a.env()
+			if err != nil {
+				return nil, err
+			}
+			slot, err := env.TakeSlot(c.Context(), "slot "+filepath.Base(args[0]), limit, a.stderr)
+			if err != nil {
+				return nil, err
+			}
+			defer slot.Release()
+			return nil, model.Errorf(model.CodeUsage, "start %s: %v", args[0], slot.Become(args))
+		}),
+	}
 }
 
 func (a *app) appCmd() *cobra.Command {

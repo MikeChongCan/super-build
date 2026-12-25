@@ -96,6 +96,7 @@ agent 能用命令行时，请用命令行。不能用命令行的 agent 可以�
 一个构建就会为每个核心启动一个编译器。很多 agent 和 CI 任务同时构建时，每个构建都会变慢，测试也会只因为超时而失败。所以 super-build 对同一个用户同时只运行少数几个构建，其他的排队等待。
 
 - **哪些算构建：** `xcode build`、`test`、`build-for-testing`、`test-without-building`、`xcode run`（到 app 启动为止）、`spm build` 和 `spm test`。不通过 super-build 的构建不计入。
+- **其他构建：** `super-build slot -- ./build.sh` 先等到名额，再在名额里运行任意命令。这个命令会取代 super-build 进程，所以输出和退出码都是它自己的。命令结束时释放名额。脚本里的 `super-build` 命令使用同一个名额。
 - **数量：** 每 8 个核心、每 16 GB 内存各算一个，取两者中较小的，至少 1 个。18 核、128 GB 的 Mac 运行 2 个。这是保守的估计，不是实测结果。可以用用户配置里的 `max_parallel` 或环境变量 `SUPER_BUILD_MAX_PARALLEL` 修改，`0` 表示不限制。
 - **顺序：** 先到先得。CI 任务（设置了 `CI`、`GITLAB_CI` 或 `GITHUB_ACTIONS`）排在比它早到不超过 10 分钟的其他构建前面，但不会超过更早的构建，所以不断到来的 CI 任务不会让一个构建永远等下去。
 - **等待时会说明：** 立刻在 stderr 输出一行，之后每 20 秒一行：排在第几位、等了多久、正在运行哪些构建。结果里的 `timing.waited_ms` 是排队时间。`super-build doctor` 显示所有正在运行和等待的构建。
