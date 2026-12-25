@@ -371,6 +371,71 @@ func TestNestedBuild(t *testing.T) {
 	m.start("d", "SUPER_BUILD_SLOT="+filepath.Join(m.tmp, "a")).waits()
 }
 
+// slot starts `super-build slot -- sh -c script` in the project name.
+func (m *mac) slot(name, script string, vars ...string) *build {
+	m.t.Helper()
+	write(m.t, m.path(name, ".git"), "")
+	b := &build{m: m, name: name, cmd: exec.Command(cli, "slot", "--", "sh", "-c", script)}
+	b.cmd.Dir, b.cmd.Env = filepath.Join(m.tmp, name), append(slices.Clone(m.vars), vars...)
+	b.cmd.Stdout, b.cmd.Stderr = &b.stdout, &b.stderr
+	b.cmd.WaitDelay = time.Second
+	if err := b.cmd.Start(); err != nil {
+		m.t.Fatal(err)
+	}
+	m.t.Cleanup(func() {
+		_ = b.cmd.Process.Kill()
+		m.let(name)
+	})
+	return b
+}
+
+const untilGo = `echo $$ > pid.new && mv pid.new pid; while [ ! -e go ]; do sleep 0.05; done; `
+
+func TestSlotCommand(t *testing.T) {
+	m := newMac(t)
+	write(t, m.path("inner", "Package.swift"), "")
+	write(t, m.path("inner", ".git"), "")
+	m.let("inner")
+	// The script starts another program first: a process that ends must not free the slot of its parent.
+	a := m.slot("a", `/bin/ls / >/dev/null; `+untilGo+`"$CLI" spm build --json --repo ../inner --wait-timeout 20s > inner.json 2> inner.log || exit 9; echo done; exit 7`)
+	pid := a.builds()
+	if pid != a.cmd.Process.Pid {
+		t.Errorf("the command is pid %d and not %d: it did not replace super-build", pid, a.cmd.Process.Pid)
+	}
+	if s := m.status(); len(s.Running) != 1 || s.Running[0].PID != pid || s.Running[0].Command != "slot sh" {
+		t.Errorf("status: %+v", s)
+	}
+	b := m.start("b")
+	b.waits()
+	c := m.slot("c", untilGo)
+	c.waits()
+	m.let("a")
+	_ = a.cmd.Wait()
+	if a.stdout.String() != "done\n" || a.cmd.ProcessState.ExitCode() != 7 {
+		t.Errorf("exit %d, stdout %q, stderr %s", a.cmd.ProcessState.ExitCode(), a.stdout.String(), a.stderr.String())
+	}
+	b.builds()
+	m.let("b")
+	b.succeeds()
+	c.builds()
+	c.kill()
+	m.until("the slot of a killed command is free", func() bool { return len(m.status().Running) == 0 })
+	if m.order() != "inner b" {
+		t.Errorf("order: %s", m.order())
+	}
+}
+
+// Without a limit the command still runs. A slot inside a slot does not wait for itself.
+func TestSlotCommandNestedAndUnlimited(t *testing.T) {
+	m := newMac(t)
+	for _, limit := range []string{"0", "1"} {
+		b := m.slot("a", `"$CLI" slot --wait-timeout 5s -- echo nested`, "SUPER_BUILD_MAX_PARALLEL="+limit)
+		if err := b.cmd.Wait(); err != nil || b.stdout.String() != "nested\n" {
+			t.Errorf("limit %s: %v, stdout %q, stderr %s", limit, err, b.stdout.String(), b.stderr.String())
+		}
+	}
+}
+
 func TestTimeouts(t *testing.T) {
 	m := newMac(t)
 	m.start("a").builds()

@@ -123,6 +123,7 @@ The same script proves that:
 One build already starts a compiler for every core. When many agents and CI jobs build at once, every build gets slower, and tests fail only because of time. So super-build runs only a few builds of one user at the same time. The others wait in line.
 
 - **What counts:** `xcode build`, `test`, `build-for-testing`, `test-without-building`, `xcode run` until the app starts, `spm build` and `spm test`. Builds that do not use super-build do not count.
+- **Other builds:** `super-build slot -- ./build.sh` waits for a slot and then runs any command in it. The command replaces super-build, so output and exit code are its own. The slot is free when this command ends. A `super-build` command in the script uses the same slot.
 - **How many:** one for every 8 cores and 16 GB of memory, the smaller number of both, and at least 1. A Mac with 18 cores and 128 GB runs 2. This rule is a careful guess and not a measurement. Set your own number with `max_parallel` in the user config or with `SUPER_BUILD_MAX_PARALLEL`. `0` means no limit.
 - **Order:** first come, first served. A CI job (`CI`, `GITLAB_CI` or `GITHUB_ACTIONS` is set) goes before other builds that came up to 10 minutes earlier. It does not go before older ones, so a steady flow of CI jobs cannot keep a build waiting forever.
 - **A waiting build says so** on stderr, at once and then every 20 seconds: its place, how long it waits, and which builds run. `timing.waited_ms` in the result has the time in line. `super-build doctor` shows all builds that run or wait.

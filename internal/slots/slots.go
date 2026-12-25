@@ -170,6 +170,22 @@ func Exec(args []string) {
 	fail(model.ExitUsage, err)
 }
 
+// Become replaces this process with the command. The slot stays with it: a lock survives exec when its
+// file stays open. The slot is free when the command itself ends, also when a process that it started
+// lives on. It returns only when the command cannot start.
+func (s *Slot) Become(argv []string) error {
+	path, err := exec.LookPath(argv[0])
+	if err != nil {
+		return err
+	}
+	if s != nil {
+		if _, err := unix.FcntlInt(s.file.Fd(), unix.F_SETFD, 0); err != nil {
+			return err
+		}
+	}
+	return unix.Exec(path, argv, append(os.Environ(), s.Env()...))
+}
+
 // Acquire waits for a slot. It returns nil without an error when there is no limit, and also when the
 // folder cannot be used: a build without a limit is better than no build.
 func Acquire(ctx context.Context, o Options, command, project string) (*Slot, error) {
