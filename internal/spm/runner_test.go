@@ -101,6 +101,7 @@ case "$*" in
 *Pass*) echo "✔ Test run with 4 tests in 1 suite passed after 0.010 seconds." ;;
 *Fail*) echo "✘ Test a() recorded an issue at A.swift:1:2: no"; echo "✘ Test a() failed after 0.1 seconds with 1 issue."; exit 1 ;;
 *Inputs*) echo "✘ Test a(x:) with 2 test cases failed after 0.1 seconds with 1 issue."; exit 1 ;;
+*Early*) echo "◇ Test run started."; echo "✔ Test a() passed after 0.1 seconds."; echo "◇ Test b() started." ;;
 *Unknown*) echo "✘ Test a() went wrong in a new way"; exit 1 ;;
 *Error*) echo "$PWD/A.swift:3:4: error: broken"; exit 17 ;;
 *Hang*) sleep 30 ;;
@@ -120,6 +121,10 @@ esac`)
 	r = run(env, RunRequest{Action: "test", Package: "One", Filter: "Inputs"})
 	if r.OK || r.ErrorCode != model.CodeTestFailed || r.ExitCode != 1 || len(r.FailingTests) != 1 || r.Summary.TestsFailed != 1 {
 		t.Errorf("only a test with several inputs fails: %+v %+v", r, r.Summary)
+	}
+	r = run(env, RunRequest{Action: "test", Package: "One", Filter: "Early"})
+	if r.OK || r.ErrorCode != model.CodeTestFailed || r.ExitCode != model.ExitFailure || !strings.Contains(r.Message, "before all tests ran") {
+		t.Errorf("the test process ended early with exit code 0: %+v", r)
 	}
 	// The exit code decides, also when the parser does not know the line.
 	r = run(env, RunRequest{Action: "test", Package: "One", Filter: "Unknown"})

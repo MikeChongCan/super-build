@@ -4,6 +4,10 @@ All important changes are in this file. The format is [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+### Fixed
+
+- `super-build spm test` fails when a test process ended before all tests ran, also with exit code 0, for example when a test calls `exit(0)`. Before, the run was `ok` and the other tests never ran. It is `test_failed` with exit code 1.
+
 ## [0.5.2] - 2026-12-25
 
 ### Changed

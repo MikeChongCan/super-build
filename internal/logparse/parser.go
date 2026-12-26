@@ -52,6 +52,10 @@ var (
 	reSwiftTestingNoLoc = regexp.MustCompile(`✘ Test ` + swiftTestName + ` recorded an issue` + swiftTestInputs + `: (.+)$`)
 	reSwiftTestingRun   = regexp.MustCompile(`(?:✔|✘) Test run with (\d+) tests? in \d+ suites? (passed|failed) after [0-9.]+ seconds(?: with (\d+) issues?)?`)
 
+	// The first and the last line of a test process, for Unfinished.
+	reTestRunStart = regexp.MustCompile(`◇ Test run started\.|Test Suite '(?:All|Selected) tests' started at `)
+	reTestRunEnd   = regexp.MustCompile(`[✔✘━] Test run with \d+ tests?\b.* (?:passed|failed) after |Test Suite '(?:All|Selected) tests' (?:passed|failed) at `)
+
 	// Linker / CodeSign / xcodebuild top-level errors
 	reUndefSymbols = regexp.MustCompile(`^Undefined symbols(?: for architecture ([^:]+))?:`)
 	reLDError      = regexp.MustCompile(`^ld:\s*(warning:\s*)?(.+)$`)
@@ -76,6 +80,8 @@ type diagKey struct {
 // Parser incrementally processes xcodebuild / swift test log lines into bounded
 // structured diagnostics, test outcomes, cache metrics, and a rolling tail buffer.
 type Parser struct {
+	openTestRuns int
+
 	repoRoot       string
 	derivedData    string
 	remarksEnabled bool
@@ -209,6 +215,11 @@ func (p *Parser) FeedLine(raw string) {
 
 	if trimmed == "" {
 		return
+	}
+	if reTestRunStart.MatchString(trimmed) {
+		p.openTestRuns++
+	} else if p.openTestRuns > 0 && reTestRunEnd.MatchString(trimmed) {
+		p.openTestRuns--
 	}
 
 	// CompilationCacheMetrics section header (Xcode 27.2+).
@@ -639,6 +650,10 @@ func (p *Parser) ApplyToResult(res *model.Result, exitCode int) {
 		res.Tail = p.tailSnapshot()
 	}
 }
+
+// Unfinished is the number of test runs that started and never said that they ended. The test
+// process ended early, for example because the code under test called exit(0).
+func (p *Parser) Unfinished() int { return p.openTestRuns }
 
 // NotTrusted reports whether Xcode refused to run a Swift macro or package plugin.
 func (p *Parser) NotTrusted() bool { return p.notTrusted }
