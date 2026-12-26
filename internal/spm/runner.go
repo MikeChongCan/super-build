@@ -33,6 +33,7 @@ type RunRequest struct {
 	Jobs        int
 	Timeout     time.Duration // for the work, without the time in the line for a slot
 	WaitTimeout time.Duration // for the line; 0: no limit
+	Alone       bool          // no other build runs at the same time
 	ExtraArgs   []string
 	DryRun      bool
 }
@@ -143,7 +144,7 @@ func execute(ctx context.Context, env *xcode.Env, req RunRequest, progress io.Wr
 	}
 
 	waiting := time.Now()
-	slot, err := env.TakeSlot(ctx, "spm "+req.Action, req.WaitTimeout, progress)
+	slot, err := env.TakeSlot(ctx, "spm "+req.Action, req.WaitTimeout, req.Alone, progress)
 	if err != nil {
 		res.Timing.WaitedMS = time.Since(waiting).Milliseconds()
 		return err

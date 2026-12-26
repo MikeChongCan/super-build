@@ -59,6 +59,7 @@ type RunRequest struct {
 	ExtraArgs     []string
 	Timeout       time.Duration // for the work, without the time in the line for a slot
 	WaitTimeout   time.Duration // for the line; 0: no limit
+	Alone         bool          // no other build runs at the same time
 
 	// For the action run.
 	AppPath       string
@@ -191,7 +192,7 @@ func (r *run) execute(ctx context.Context, start time.Time) error {
 	}
 	if r.req.needsSlot() {
 		waiting := time.Now()
-		r.slot, err = r.env.TakeSlot(ctx, "xcode "+r.req.Action, r.req.WaitTimeout, r.progress)
+		r.slot, err = r.env.TakeSlot(ctx, "xcode "+r.req.Action, r.req.WaitTimeout, r.req.Alone, r.progress)
 		if err != nil {
 			r.res.Timing.WaitedMS = time.Since(waiting).Milliseconds()
 			return err
