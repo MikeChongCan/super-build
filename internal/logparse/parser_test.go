@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -35,6 +36,9 @@ func TestGoldenLogFixtures(t *testing.T) {
 		{name: "real_build_cached", logFile: "real_build_cached.log", remarksEnabled: true},
 		{name: "real_build_error", logFile: "real_build_error.log", exitCode: 65},
 		{name: "real_test_file_path", logFile: "real_test_file_path.log", exitCode: 65},
+		// Output of swift test for a small package: inputs, a raw name, a thrown error, skipped tests and
+		// a known issue. Of 9 tests, 4 fail and 2 are skipped.
+		{name: "real_swift_testing_inputs", logFile: "real_swift_testing_inputs.log", exitCode: 1},
 	}
 
 	for _, tc := range cases {
@@ -167,5 +171,54 @@ func TestOrphanXCTestAssertionCountsAsFailureAndError(t *testing.T) {
 	}
 	if res.Errors[0].File != "AppTests/CrashTests.swift" || res.Errors[0].Line != 42 {
 		t.Fatalf("unexpected orphan error diagnostic: %+v", res.Errors[0])
+	}
+}
+
+// The lines follow the templates in Event.HumanReadableOutputRecorder of swift-testing.
+func TestSwiftTestingLines(t *testing.T) {
+	cases := []struct {
+		name, log               string
+		passed, failed, skipped int
+		failing                 []string // name file:line message
+	}{
+		{"several inputs", `✘ Test uses(provider:) recorded an issue with 1 argument provider → "at B.swift:1:2: x" at A.swift:87:9: Expectation failed: state == false
+✘ Test uses(provider:) recorded an issue with 1 argument provider → nil at A.swift:92:9: Expectation failed: all
+✘ Test uses(provider:) with 2 test cases failed after 622.035 seconds with 8 issues.
+✔ Test adds(a:b:) with 1 test case passed after 0.001 seconds.
+✘ Test run with 2 tests in 1 suite failed after 622.660 seconds with 8 issues.`, 1, 1, 0, []string{"uses(provider:) A.swift:87 Expectation failed: state == false"}},
+		{"no location", `✘ Test throws() recorded an issue: Caught error: Failure()
+✘ Test throws() failed after 0.001 seconds with 1 issue.`, 0, 1, 0, []string{"throws() :0 Caught error: Failure()"}},
+		{"names", "✘ Test \"says \"hi\" twice\" failed after 0.001 seconds with 1 issue.\n✘ Test `raw name`() failed after 0.001 seconds with 1 issue.", 0, 2, 0, []string{"says \"hi\" twice :0 ", "`raw name`() :0 "}},
+		{"skipped, cancelled, known issue", `➜ Test a() skipped: "not ready"
+➜ Test b() skipped.
+➜ Test c() was cancelled after 0.001 seconds: "enough"
+━ Test d() recorded a known issue at A.swift:1:2: Expectation failed: false
+━ Test d() passed after 0.001 seconds with 1 known issue.
+✔ Test run with 4 tests in 0 suites passed after 0.002 seconds with 1 known issue.`, 1, 0, 3, nil},
+		{"other lines", `✘ Suite S failed after 0.1 seconds with 1 issue.
+◇ Test case passing 1 argument x → 1 to a(x:) started.
+✘ Test case passing 1 argument x → 1 to a(x:) failed after 0.1 seconds with 1 issue.
+✔ Test run with 0 tests in 0 suites passed after 0.001 seconds.`, 0, 0, 0, nil},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			p := New(Options{})
+			if err := p.ParseReader(strings.NewReader(tc.log)); err != nil {
+				t.Fatal(err)
+			}
+			var res model.Result
+			p.ApplyToResult(&res, 1)
+			s := res.Summary
+			if s.TestsPassed != tc.passed || s.TestsFailed != tc.failed || s.TestsSkipped != tc.skipped || s.TestsTotal != tc.passed+tc.failed+tc.skipped {
+				t.Errorf("counts: %+v", s)
+			}
+			var failing []string
+			for _, f := range res.FailingTests {
+				failing = append(failing, fmt.Sprintf("%s %s:%d %s", f.Name, f.File, f.Line, f.Message))
+			}
+			if !slices.Equal(failing, tc.failing) {
+				t.Errorf("failing tests: %q", failing)
+			}
+		})
 	}
 }

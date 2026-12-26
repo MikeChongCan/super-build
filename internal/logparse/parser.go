@@ -23,6 +23,13 @@ const (
 	maxTailLine = 400
 )
 
+// swiftTestInputs skips the values in quotes: a text can look like a source location.
+const swiftTestInputs = `(?: with \d+ arguments? (?:"(?:[^"\\]|\\.)*"|[^"])*?)?`
+
+// swiftTestName is a display name in quotes, or a function name. A raw identifier has
+// spaces between backticks.
+const swiftTestName = `(?:"(.+?)"|((?:` + "`[^`]+`" + `)?\S+))`
+
 var (
 	// file:line:col: error|fatal error|warning: message
 	reDiagCol = regexp.MustCompile(`^(.+?):(\d+):(\d+):\s*(fatal error|error|warning):\s*(.+)$`)
@@ -36,10 +43,13 @@ var (
 	reXCTestExecuted = regexp.MustCompile(`Executed (\d+) tests?, with (\d+) failures?`)
 
 	// Swift Testing pass/fail/skip/issue lines
-	reSwiftTestingPass  = regexp.MustCompile(`✔ Test (?:"([^"]+)"|(\S+)) passed after ([0-9.]+) seconds\.`)
-	reSwiftTestingFail  = regexp.MustCompile(`✘ Test (?:"([^"]+)"|(\S+)) failed after ([0-9.]+) seconds`)
-	reSwiftTestingSkip  = regexp.MustCompile(`◇ Test (?:"([^"]+)"|(\S+)) skipped`)
-	reSwiftTestingIssue = regexp.MustCompile(`✘ Test (?:"([^"]+)"|(\S+)) recorded an issue at ([^:\s]+):(\d+)(?::\d+)?:\s*(.+)$`)
+	// The formats are those of Event.HumanReadableOutputRecorder in swift-testing. A test
+	// with several inputs has "with 2 test cases" and "with 1 argument x → 1" in its lines.
+	reSwiftTestingEnd   = regexp.MustCompile(`[✔✘➜━] Test ` + swiftTestName + `(?: with \d+ test cases?)? (passed|failed|was cancelled) after ([0-9.]+) seconds`)
+	reSwiftTestingSkip  = regexp.MustCompile(`[➜◇] Test ` + swiftTestName + ` skipped`)
+	reSwiftTestingIssue = regexp.MustCompile(`✘ Test ` + swiftTestName + ` recorded an issue` + swiftTestInputs + ` at ([^:\s]+):(\d+)(?::\d+)?:\s*(.+)$`)
+	// An issue without a source location, for example a thrown error.
+	reSwiftTestingNoLoc = regexp.MustCompile(`✘ Test ` + swiftTestName + ` recorded an issue` + swiftTestInputs + `: (.+)$`)
 	reSwiftTestingRun   = regexp.MustCompile(`(?:✔|✘) Test run with (\d+) tests? in \d+ suites? (passed|failed) after [0-9.]+ seconds(?: with (\d+) issues?)?`)
 
 	// Linker / CodeSign / xcodebuild top-level errors
@@ -298,46 +308,39 @@ func (p *Parser) FeedLine(raw string) {
 
 	// 4. Swift Testing issue/pass/fail/skip/run lines.
 	if m := reSwiftTestingIssue.FindStringSubmatch(trimmed); m != nil {
-		name := firstNonEmpty(m[1], m[2])
 		lineNum, _ := strconv.Atoi(m[4])
 		disp, rawF := UnmapPath(m[3], p.repoRoot, p.derivedData)
-		if _, exists := p.swiftIssues[name]; !exists {
-			p.swiftIssueOrder = append(p.swiftIssueOrder, name)
-			p.swiftIssues[name] = xcAssert{
-				name:    name,
-				file:    disp,
-				rawFile: rawF,
-				line:    lineNum,
-				message: strings.TrimSpace(m[5]),
-			}
+		p.addSwiftIssue(xcAssert{name: firstNonEmpty(m[1], m[2]), file: disp, rawFile: rawF, line: lineNum, message: strings.TrimSpace(m[5])})
+		return
+	}
+	if m := reSwiftTestingNoLoc.FindStringSubmatch(trimmed); m != nil {
+		p.addSwiftIssue(xcAssert{name: firstNonEmpty(m[1], m[2]), message: strings.TrimSpace(m[3])})
+		return
+	}
+	if m := reSwiftTestingEnd.FindStringSubmatch(trimmed); m != nil {
+		name := firstNonEmpty(m[1], m[2])
+		durSec, _ := strconv.ParseFloat(m[4], 64)
+		durMS := int64(math.Round(durSec * 1000))
+		p.timings = append(p.timings, model.TestTiming{Name: name, DurationMS: durMS})
+		switch m[3] {
+		case "passed":
+			p.swiftTesting.passed++
+		case "was cancelled":
+			p.swiftTesting.skipped++
+		case "failed":
+			p.swiftTesting.failed++
+			a := p.swiftIssues[name]
+			delete(p.swiftIssues, name)
+			p.addFailingTest(model.TestFailure{
+				Name:       name,
+				Framework:  "swift_testing",
+				File:       a.file,
+				RawFile:    a.rawFile,
+				Line:       a.line,
+				DurationMS: durMS,
+				Message:    a.message,
+			})
 		}
-		return
-	}
-	if m := reSwiftTestingFail.FindStringSubmatch(trimmed); m != nil {
-		name := firstNonEmpty(m[1], m[2])
-		durSec, _ := strconv.ParseFloat(m[3], 64)
-		durMS := int64(math.Round(durSec * 1000))
-		p.swiftTesting.failed++
-		p.timings = append(p.timings, model.TestTiming{Name: name, DurationMS: durMS})
-		a := p.swiftIssues[name]
-		delete(p.swiftIssues, name)
-		p.addFailingTest(model.TestFailure{
-			Name:       name,
-			Framework:  "swift_testing",
-			File:       a.file,
-			RawFile:    a.rawFile,
-			Line:       a.line,
-			DurationMS: durMS,
-			Message:    a.message,
-		})
-		return
-	}
-	if m := reSwiftTestingPass.FindStringSubmatch(trimmed); m != nil {
-		name := firstNonEmpty(m[1], m[2])
-		durSec, _ := strconv.ParseFloat(m[3], 64)
-		durMS := int64(math.Round(durSec * 1000))
-		p.swiftTesting.passed++
-		p.timings = append(p.timings, model.TestTiming{Name: name, DurationMS: durMS})
 		return
 	}
 	if reSwiftTestingSkip.MatchString(trimmed) {
@@ -517,6 +520,15 @@ func (p *Parser) tailSnapshot() []string {
 		out = append(out, clip(p.tailRing[(start+i)%p.tailCap], maxTailLine))
 	}
 	return out
+}
+
+// addSwiftIssue keeps the first issue of a test until the test ends.
+func (p *Parser) addSwiftIssue(a xcAssert) {
+	if _, exists := p.swiftIssues[a.name]; exists {
+		return
+	}
+	p.swiftIssueOrder = append(p.swiftIssueOrder, a.name)
+	p.swiftIssues[a.name] = a
 }
 
 // ApplyToResult finalizes parsing and populates result fields.

@@ -1,0 +1,83 @@
+{
+  "schema_version": 1,
+  "ok": false,
+  "exit_code": 1,
+  "operation": "parse_fixture",
+  "cache": {
+    "remarks_enabled": false,
+    "hits": 0,
+    "misses": 0,
+    "hit_rate_pct": null
+  },
+  "summary": {
+    "error_count": 0,
+    "warning_count": 0,
+    "tests_total": 9,
+    "tests_passed": 3,
+    "tests_failed": 4,
+    "tests_skipped": 2,
+    "errors_omitted": 0,
+    "warnings_omitted": 0,
+    "failing_tests_omitted": 0
+  },
+  "failing_tests": [
+    {
+      "name": "throwsAnError()",
+      "framework": "swift_testing",
+      "file": "InputsTests.swift",
+      "raw_file": "InputsTests.swift",
+      "line": 9,
+      "duration_ms": 1,
+      "message": "Caught error: Failure()"
+    },
+    {
+      "name": "raw name with spaces",
+      "framework": "swift_testing",
+      "file": "InputsTests.swift",
+      "raw_file": "InputsTests.swift",
+      "line": 8,
+      "duration_ms": 1,
+      "message": "Expectation failed: Bool(false)"
+    },
+    {
+      "name": "isOdd(number:)",
+      "framework": "swift_testing",
+      "file": "InputsTests.swift",
+      "raw_file": "InputsTests.swift",
+      "line": 5,
+      "duration_ms": 1,
+      "message": "Expectation failed: number % 2 == 1"
+    },
+    {
+      "name": "adds, \"at\" once",
+      "framework": "swift_testing",
+      "file": "InputsTests.swift",
+      "raw_file": "InputsTests.swift",
+      "line": 6,
+      "duration_ms": 1,
+      "message": "Expectation failed: text.count == count"
+    }
+  ],
+  "slowest_tests": [
+    {
+      "name": "adds, \"at\" once",
+      "duration_ms": 1
+    },
+    {
+      "name": "isOdd(number:)",
+      "duration_ms": 1
+    },
+    {
+      "name": "isPositive(number:)",
+      "duration_ms": 1
+    },
+    {
+      "name": "knownIssue()",
+      "duration_ms": 1
+    },
+    {
+      "name": "passes()",
+      "duration_ms": 1
+    }
+  ]
+}

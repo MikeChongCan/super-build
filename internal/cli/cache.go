@@ -14,6 +14,9 @@ import (
 	"github.com/MikeChongCan/super-build/internal/model"
 )
 
+// pruneWait is how long `cache clean` waits for another cleanup.
+const pruneWait = 5 * time.Minute
+
 func (a *app) cacheCmd() *cobra.Command {
 	cmd := &cobra.Command{Use: "cache", Short: "Show and clean the cache folder"}
 	open := func() (config.Settings, *cache.Store, error) {
@@ -55,7 +58,7 @@ func (a *app) cacheCmd() *cobra.Command {
 
 It never deletes a folder that it did not create, a folder that a build uses, or a folder that you
 chose with an environment variable. A build starts the same cleanup in the background when it ends,
-at most every 6 hours. Only when the disk is low, the build cleans first and waits for it.`,
+at most every 6 hours. When such a cleanup runs, this command waits up to 5 minutes for it. Only when the disk is low, the build cleans first and waits for it.`,
 		RunE: a.work("cache_clean", func(c *cobra.Command, _ []string) (*model.Result, error) {
 			s, store, err := open()
 			if err != nil {
@@ -75,7 +78,11 @@ at most every 6 hours. Only when the disk is low, the build cleans first and wai
 				}
 				*l.field(&s.Limits) = l.value
 			}
-			rep, err := store.Prune(cache.PruneOptions{Limits: s.Limits, DryRun: dryRun, Force: !ifDue})
+			opts := cache.PruneOptions{Limits: s.Limits, DryRun: dryRun, Force: !ifDue}
+			if !ifDue {
+				opts.Wait = pruneWait // a build may have started a cleanup in the background
+			}
+			rep, err := store.Prune(opts)
 			if err != nil {
 				return nil, err
 			}
