@@ -126,7 +126,7 @@ while :; do sleep 1; done
 				KillGrace: 200 * time.Millisecond,
 			}
 			if mode == "timeout" {
-				opts.Timeout = 250 * time.Millisecond
+				opts.Timeout = 3 * time.Second // the shells must have started, also on a very busy Mac
 			}
 
 			res, err := Run(ctx, opts)

@@ -2,10 +2,12 @@ package slots
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math/rand/v2"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -336,14 +338,58 @@ func TestCIFirst(t *testing.T) {
 }
 
 func TestOrder(t *testing.T) {
-	at := func(minute int, ci bool) record {
-		return record{Since: time.Unix(0, 0).Add(time.Duration(minute) * time.Minute), CI: ci}
+	at := func(minute int, headStart time.Duration) record {
+		return record{Since: time.Unix(0, 0).Add(time.Duration(minute) * time.Minute), CI: headStart > 0, HeadStart: headStart}
 	}
-	line := []record{at(11, true), at(3, false), at(9, true), at(0, false)}
+	line := []record{at(61, time.Hour), at(3, 0), at(59, time.Hour), at(0, 0)}
 	inOrder(line)
-	// The build of minute 0 is behind the CI job of minute 9, but not behind the one of minute 11.
-	if want := []record{at(9, true), at(0, false), at(11, true), at(3, false)}; !slices.Equal(line, want) {
+	// The build of minute 0 is behind the CI job of minute 59, but not behind the one of minute 61.
+	if want := []record{at(59, time.Hour), at(0, 0), at(61, time.Hour), at(3, 0)}; !slices.Equal(line, want) {
 		t.Errorf("%v", line)
+	}
+	old := at(9, 0) // a CI job of an old version does not say its head start
+	old.CI = true
+	line = []record{at(0, 0), old}
+	if inOrder(line); line[0] != old {
+		t.Errorf("CI job of an old version: %v", line)
+	}
+	old.Since = old.Since.Add(2 * time.Minute)
+	line = []record{old, at(0, 0)}
+	if inOrder(line); line[1] != old {
+		t.Errorf("CI job of an old version after 11 minutes: %v", line)
+	}
+}
+
+// Every process sorts the line itself. 0.5.1 and older give each CI job 10 minutes. In a line with
+// both versions, at least one build must see itself at the front, or all of them wait forever.
+func TestOrderWithOldVersions(t *testing.T) {
+	// The rule of the old versions, written again here: it must not change with inOrder.
+	oldOrder := func(line []record) {
+		turn := func(r record) time.Time {
+			if r.CI {
+				return r.Since.Add(-10 * time.Minute)
+			}
+			return r.Since
+		}
+		slices.SortFunc(line, func(a, b record) int { return cmp.Or(turn(a).Compare(turn(b)), a.pid-b.pid) })
+	}
+	rnd := rand.New(rand.NewPCG(1, 2))
+	for range 20000 {
+		line, isOld := make([]record, 1+rnd.IntN(6)), map[int]bool{}
+		for i := range line {
+			r := record{Since: time.Unix(int64(rnd.IntN(7200)), 0), CI: rnd.IntN(2) == 0, pid: i + 1}
+			if isOld[r.pid] = rnd.IntN(2) == 0; r.CI && !isOld[r.pid] {
+				r.HeadStart = ciHeadStart
+			}
+			line[i] = r
+		}
+		oldView, newView := slices.Clone(line), slices.Clone(line)
+		oldOrder(oldView)
+		inOrder(newView)
+		if !isOld[newView[0].pid] || isOld[oldView[0].pid] {
+			continue
+		}
+		t.Fatalf("nobody goes: %+v, old %v", line, isOld)
 	}
 }
 
