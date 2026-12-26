@@ -121,7 +121,9 @@ agent 能用命令行时，请用命令行。不能用命令行的 agent 可以�
 
 `build_settings` 里只有不涉及文件的设置（例如 `SWIFT_VERSION`、`SWIFT_ACTIVE_COMPILATION_CONDITIONS`、`MARKETING_VERSION`、签名设置）并且是普通值时，宏和插件的二进制才会共享。其他设置，包括自定义名字的设置，以及带路径、`$`、`@` 或 `{{worktree}}` 的值也能用，但就不再共享；请把它们写到 Xcode 的 target 里。super-build 每次构建都会传入 `SUPER_BUILD_WORKTREE`（worktree 的路径）：在 `Info.plist` 或 target 的设置里写 `$(SUPER_BUILD_WORKTREE)`，共享不受影响。
 
-`~/.config/super-build/config.toml` 放你自己的磁盘上限（`[cache]`）、同时构建的数量（`[builds]`）和信任选项（`[trust]`）。项目配置不能设置这三项。优先级：命令行参数，`SUPER_BUILD_` 环境变量，用户配置，默认值。`super-build schema` 以 JSON 输出全部命令、参数、配置和错误码。
+`~/.config/super-build/config.toml` 放你自己的磁盘上限（`[cache]`）、同时构建的数量（`[builds]`）、信任选项（`[trust]`）和 SwiftPM 输出位置（`[spm] build_dir`）。项目配置不能设置这四项。优先级：命令行参数，`SUPER_BUILD_` 环境变量，用户配置，默认值。`super-build schema` 以 JSON 输出全部命令、参数、配置和错误码。
+
+`[spm]` 的 `build_dir`（或环境变量 `SUPER_BUILD_SPM_BUILD_DIR`）支持 `"package"` 和 `"cache"`。默认是 `"package"`，使用 `<package>/.build`。`"cache"` 会把 SwiftPM 构建输出放进受管缓存，磁盘上限和清理规则都会覆盖它。在 `--` 后传入 `--scratch-path`、`--build-path` 或 `--package-path`，或设置 `SUPER_BUILD_DERIVED_DATA` 时，仍使用自定义或包目录。已有的 `.build` 目录不会被删除，super-build 会在 stderr 提示。直接读取 `.build` 的脚本需要 `"package"`，或读取 JSON 结果里的 `paths.scratch_path`。
 
 ## 删除规则
 

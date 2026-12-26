@@ -188,7 +188,12 @@ max_parallel = 2      # builds at the same time on this Mac, 0 = no limit
 [trust]
 skip_macro_validation = false
 skip_plugin_validation = false
+
+[spm]
+build_dir = "package" # or "cache" to put SwiftPM scratch folders in the managed cache
 ```
+
+`[spm] build_dir` (or `SUPER_BUILD_SPM_BUILD_DIR`) controls where SwiftPM puts build output. The default is `"package"` (`<package>/.build`). `"cache"` puts SwiftPM scratch folders in the managed cache, so `max_total_gb`, `min_free_gb`, `max_idle_days` and `cache clean` cover them. Passing `--scratch-path`, `--build-path` or `--package-path` after `--`, or setting `SUPER_BUILD_DERIVED_DATA`, keeps the custom or package location. Existing `.build` folders are never deleted; super-build prints a note on stderr. Scripts that read `.build` directly need `"package"` or the `paths.scratch_path` field from the JSON result.
 
 Flags win over `SUPER_BUILD_` variables, then comes the user config, then the default. `--skip-macro-validation=false` also wins over a `true` in the variables or the user config. `super-build schema` prints every command, flag, variable, config key, error code and result field as JSON.
 
@@ -203,7 +208,7 @@ super-build deletes a folder only when all of this is true:
 - it is a real folder, not a symbolic link, and it is still the same folder that was measured;
 - no build uses it, and no build used it after it was measured.
 
-It never deletes a folder that you choose with a variable like `SUPER_BUILD_DERIVED_DATA`. Such a folder must not be inside the folders that super-build manages. The default layout leaves `~/Library/Developer` alone.
+It never deletes a folder that you choose with a variable like `SUPER_BUILD_DERIVED_DATA`. Such a folder must not be inside the folders that super-build manages. The default layout leaves `~/Library/Developer` alone. SwiftPM scratch folders created with `build_dir = "cache"` follow the same cleanup rules.
 
 To reuse an existing Xcode layout, set `SUPER_BUILD_XCODE_CACHE_ROOT` to the parent of `wt-<clone>` and `CompilationCache.noindex`. iOS adds `-ios` to the folder name. If another clone, project or platform already uses that name, or it contains characters outside `A-Z a-z 0-9 . _ -`, super-build uses a short ASCII name with a hash. This option takes precedence over `SUPER_BUILD_CACHE_ROOT`. Locks and logs go in `.super-build` under that parent. New cache folders there follow the cleanup rules above. Existing folders without a marker are used and kept.
 

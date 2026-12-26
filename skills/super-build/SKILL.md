@@ -53,6 +53,7 @@ super-build xcode build --scheme App --configuration Release -- -quiet
 - `cache.hit_rate_pct`: near 100 in a second worktree with the same source.
 - `timing.waited_ms`: time in line. `timing.duration_ms` includes it.
 - `host_tools.state`: `shared` is the fastest. `isolated` is correct but has a lower hit rate; `reason` says why. When it names a build setting, put that setting in the Xcode target and not in `build_settings` or after `--`. For the worktree path, use `$(SUPER_BUILD_WORKTREE)` in Info.plist or target settings, not `{{worktree}}` in `build_settings`. `unused`: no Swift packages.
+- `paths.scratch_path`: set when `[spm] build_dir = "cache"` puts SwiftPM output in the managed cache. Scripts that read `.build` directly need `package` or this field.
 
 ## Exit codes
 
