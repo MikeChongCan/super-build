@@ -39,7 +39,16 @@ func Run(repo string, getenv func(string) string) *model.Result {
 	}
 
 	settings, err := config.LoadSettings(getenv)
-	add("user_config", err, config.UserFile(getenv)+" and the SUPER_BUILD_ variables are valid")
+	if err == nil && len(settings.Warnings) > 0 {
+		rep.Checks = append(rep.Checks, model.DoctorCheck{
+			Name:    "user_config",
+			Status:  "warn",
+			Message: strings.Join(settings.Warnings, "; "),
+			Fix:     "Check " + config.UserFile(getenv) + " with super-build schema, or update super-build",
+		})
+	} else {
+		add("user_config", err, config.UserFile(getenv)+" and the SUPER_BUILD_ variables are valid")
+	}
 	rep.CacheRoot = settings.CacheRoot
 	env, err := xcode.LoadMachine(settings)
 	if add("cache_folders", err, settings.CacheRoot) {

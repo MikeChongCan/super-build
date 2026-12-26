@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -398,4 +399,68 @@ func TestFailedCacheSetupRetainsCleanupReport(t *testing.T) {
 	if r.OK || r.CleanReport == nil || len(r.CleanReport.Skipped) == 0 {
 		t.Fatal(r)
 	}
+}
+
+func TestUserConfigUnknownKeyWarnings(t *testing.T) {
+	bin := filepath.Join(t.TempDir(), "super-build")
+	if out, err := exec.Command("go", "build", "-o", bin, "../../cmd/super-build").CombinedOutput(); err != nil {
+		t.Fatalf("go build: %v\n%s", err, out)
+	}
+	repo := newRepo(t, "App")
+	write(t, filepath.Join(repo, "Package.swift"), "// swift-tools-version: 6.0\n")
+	cfgPath := filepath.Join(os.Getenv("HOME"), ".config", "super-build", "config.toml")
+	write(t, cfgPath, "[cache]\nmin_free_gb = 0\n[future]\nflag = true\n")
+
+	for _, tc := range []struct {
+		name string
+		args []string
+	}{
+		{"xcode", []string{"xcode", "build", "--platform", "macos", "--dry-run"}},
+		{"spm", []string{"spm", "build", "--dry-run"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			code, out, errOut := execute(false, tc.args...)
+			if code != 0 {
+				t.Fatalf("exit %d, stdout %q, stderr %q", code, out, errOut)
+			}
+			var r model.Result
+			if err := json.Unmarshal([]byte(out), &r); err != nil || !r.OK {
+				t.Fatalf("invalid json or not ok: %v, %q", err, out)
+			}
+			if strings.Count(errOut, "super-build: warning:") != 1 || !strings.Contains(errOut, "future.flag") {
+				t.Errorf("stderr = %q, want one warning naming future.flag", errOut)
+			}
+			if !slices.ContainsFunc(r.Hints, func(h string) bool { return strings.Contains(h, "future.flag") }) {
+				t.Errorf("hints = %q, want warning naming future.flag", r.Hints)
+			}
+		})
+	}
+
+	t.Run("doctor", func(t *testing.T) {
+		r := result(t, "doctor")
+		if !r.OK || r.Doctor == nil {
+			t.Fatalf("%+v", r)
+		}
+		if !slices.ContainsFunc(r.Doctor.Checks, func(c model.DoctorCheck) bool {
+			return c.Name == "user_config" && c.Status == "warn" && strings.Contains(c.Message, "future.flag")
+		}) {
+			t.Errorf("doctor checks = %+v", r.Doctor.Checks)
+		}
+	})
+
+	t.Run("slot", func(t *testing.T) {
+		cmd := exec.Command(bin, "slot", "--", "true")
+		cmd.Dir = repo
+		var stdout, stderr bytes.Buffer
+		cmd.Stdout, cmd.Stderr = &stdout, &stderr
+		if err := cmd.Run(); err != nil {
+			t.Fatalf("slot -- true failed: %v, stdout %q, stderr %q", err, stdout.String(), stderr.String())
+		}
+		if stdout.Len() != 0 {
+			t.Errorf("stdout = %q, want empty", stdout.String())
+		}
+		if errOut := stderr.String(); strings.Count(errOut, "super-build: warning:") != 1 || !strings.Contains(errOut, "future.flag") {
+			t.Errorf("stderr = %q, want one warning naming future.flag", errOut)
+		}
+	})
 }

@@ -88,6 +88,7 @@ type Settings struct {
 	AutoClean      bool
 	LockWait       time.Duration
 	TailLines      int
+	Warnings       []string
 }
 
 // EnvInfo describes one environment variable for `super-build schema`.
@@ -234,8 +235,17 @@ func LoadSettings(getenv func(string) string) (Settings, error) {
 	if err != nil {
 		return s, err
 	}
-	if err := unknownKeys(path, undecoded); err != nil {
-		return s, err
+	if len(undecoded) > 0 {
+		label := "unknown key"
+		if len(undecoded) > 1 {
+			label = "unknown keys"
+		}
+		// One Mac's user config is read by several super-build versions, so an unknown key must
+		// warn rather than break builds in repositories pinned to an older version.
+		s.Warnings = append(s.Warnings, fmt.Sprintf(
+			"%s: %s: %s (ignored; may be a typing mistake or belong to a newer super-build)",
+			path, label, strings.Join(unknownKeyNames(undecoded), ", "),
+		))
 	}
 	for _, v := range []struct {
 		key  string

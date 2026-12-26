@@ -239,14 +239,18 @@ func decode(path string, into any) (found bool, undecoded []toml.Key, err error)
 	return true, md.Undecoded(), nil
 }
 
-func unknownKeys(path string, undecoded []toml.Key) error {
-	if len(undecoded) == 0 {
-		return nil
-	}
+func unknownKeyNames(undecoded []toml.Key) []string {
 	names := make([]string, len(undecoded))
 	for i, k := range undecoded {
 		names[i] = k.String()
 	}
-	return model.Errorf(model.CodeConfig, "%s: unknown key: %s", path, strings.Join(names, ", ")).
+	return names
+}
+
+func unknownKeys(path string, undecoded []toml.Key) error {
+	if len(undecoded) == 0 {
+		return nil
+	}
+	return model.Errorf(model.CodeConfig, "%s: unknown key: %s", path, strings.Join(unknownKeyNames(undecoded), ", ")).
 		Steps("Remove or rename the key in "+path, "super-build schema")
 }

@@ -163,13 +163,62 @@ func TestSettingsPrecedence(t *testing.T) {
 }
 
 func TestSettingsReject(t *testing.T) {
-	for _, text := range []string{"[builds]\nmax_parallel = -1", "[cache]\nmin_free = 1", "[schemes.App]\nplatform = 'macos'", "[cache]\nmin_free_gb = -1"} {
+	for _, text := range []string{
+		"[builds]\nmax_parallel = -1",
+		"[cache]\nmin_free_gb = -1",
+		"[cache]\nmin_free_gb = 'ten'",
+		"[cache\nmin_free_gb = 1",
+	} {
 		_, err := LoadSettings(environment(t, text, nil))
 		wantCode(t, err, model.CodeConfig, "config.toml")
 	}
 	for name, value := range map[string]string{"SUPER_BUILD_CAS_MAX_GB": "-1", "SUPER_BUILD_AUTOCLEAN": "maybe"} {
 		_, err := LoadSettings(environment(t, "", map[string]string{name: value}))
 		wantCode(t, err, model.CodeUsage, name)
+	}
+}
+
+func TestSettingsUnknownKeysWarn(t *testing.T) {
+	for name, tc := range map[string]struct {
+		text     string
+		wantKeys []string
+	}{
+		"unknown table": {
+			text:     "[cache]\nmin_free_gb = 7\n[future]\nmode = 'fast'\n",
+			wantKeys: []string{"future", "future.mode"},
+		},
+		"unknown sub key": {
+			text:     "[cache]\nmin_free_gb = 7\nmin_free = 1\n",
+			wantKeys: []string{"cache.min_free"},
+		},
+		"both next to valid key": {
+			text:     "[cache]\nmin_free_gb = 7\nmin_free = 1\n[schemes.App]\nplatform = 'macos'\n",
+			wantKeys: []string{"cache.min_free", "schemes", "schemes.App.platform"},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			getenv := environment(t, tc.text, nil)
+			s, err := LoadSettings(getenv)
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if s.Limits.MinFreeGB != 7 {
+				t.Errorf("MinFreeGB = %d, want 7", s.Limits.MinFreeGB)
+			}
+			if len(s.Warnings) != 1 {
+				t.Fatalf("Warnings = %q, want 1 warning", s.Warnings)
+			}
+			w := s.Warnings[0]
+			for _, want := range append([]string{UserFile(getenv), "typing mistake", "newer super-build"}, tc.wantKeys...) {
+				if !strings.Contains(w, want) {
+					t.Errorf("warning %q does not contain %q", w, want)
+				}
+			}
+		})
+	}
+	s, err := LoadSettings(environment(t, "[cache]\nmin_free_gb = 7\n", nil))
+	if err != nil || len(s.Warnings) != 0 {
+		t.Errorf("valid config warnings = %q, err = %v", s.Warnings, err)
 	}
 }
 

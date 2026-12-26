@@ -105,6 +105,8 @@ func Execute(ctx context.Context, env *xcode.Env, req RunRequest, progress io.Wr
 	start := time.Now()
 	res := model.NewResult("spm_" + req.Action)
 	res.Timing = &model.TimingInfo{StartedAt: start.Format(time.RFC3339)}
+	env.WarnSettings(progress)
+	res.Hints = append(res.Hints, env.Settings.Warnings...)
 	if err := execute(ctx, env, req, progress, start, res); err != nil {
 		res.Fail(err)
 	}

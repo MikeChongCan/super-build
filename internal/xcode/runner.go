@@ -126,6 +126,8 @@ func Execute(ctx context.Context, env *Env, req RunRequest, progress io.Writer) 
 	start := time.Now()
 	r := &run{env: env, req: req, progress: progress, res: model.NewResult("xcode_" + strings.ReplaceAll(req.Action, "-", "_"))}
 	r.res.Timing = &model.TimingInfo{StartedAt: start.Format(time.RFC3339), PhasesMS: map[string]int64{}}
+	env.WarnSettings(progress)
+	r.res.Hints = append(r.res.Hints, env.Settings.Warnings...)
 	if err := r.execute(ctx, start); err != nil {
 		r.res.Fail(err)
 	}
