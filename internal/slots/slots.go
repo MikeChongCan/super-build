@@ -53,8 +53,11 @@ const (
 
 	// ciHeadStart puts a CI job in front of every other build that came less than this time before it.
 	// It is a fixed time and not "always first": a build can only be overtaken by the CI jobs of its
-	// first minutes, so a steady flow of CI jobs cannot keep it waiting forever.
-	ciHeadStart = 10 * time.Minute
+	// first hour, so a steady flow of CI jobs cannot keep it waiting forever. A CI job holds a place of
+	// its runner while it waits and has a time limit, and one local run can take most of an hour.
+	ciHeadStart = time.Hour
+	// oldCIHeadStart is for a CI job of super-build 0.5.1 or older, which does not say its head start.
+	oldCIHeadStart = 10 * time.Minute
 )
 
 // reportInterval is how often a waiting build says so. Callers take a long silence for a hang.
@@ -80,6 +83,10 @@ type record struct {
 	Project string    `json:"project"` // path of the worktree
 	Since   time.Time `json:"since"`
 	CI      bool      `json:"ci"`
+	// HeadStart is in the file because every process sorts the line itself, and versions with another
+	// head start wait in the same line. If two of them used their own number for the same CI job, each
+	// could wait for the other.
+	HeadStart time.Duration `json:"head_start,omitempty"`
 
 	pid int // from the kernel, not from the file
 }
@@ -95,10 +102,10 @@ func (r record) use() model.SlotUse {
 // inOrder sorts the line: first come, first served, with a head start for CI jobs.
 func inOrder(waiting []record) {
 	turn := func(r record) time.Time {
-		if r.CI {
-			return r.Since.Add(-ciHeadStart)
+		if r.CI && r.HeadStart == 0 {
+			return r.Since.Add(-oldCIHeadStart)
 		}
-		return r.Since
+		return r.Since.Add(-r.HeadStart)
 	}
 	slices.SortFunc(waiting, func(a, b record) int {
 		if c := turn(a).Compare(turn(b)); c != 0 {
@@ -194,6 +201,9 @@ func Acquire(ctx context.Context, o Options, command, project string) (*Slot, er
 	}
 	start := time.Now()
 	l := line{Options: o, own: record{Command: command, Project: project, Since: start, CI: o.CI, pid: os.Getpid()}}
+	if o.CI {
+		l.own.HeadStart = ciHeadStart
+	}
 	defer l.leave()
 	var reported time.Time
 	for {

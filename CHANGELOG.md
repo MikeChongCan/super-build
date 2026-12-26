@@ -4,6 +4,10 @@ All important changes are in this file. The format is [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+### Changed
+
+- A CI job goes before other waiting builds that came up to 60 minutes earlier, before it was 10. One long local run could take the whole time limit of a CI job. The job writes its head start into the line, so versions with another value can wait in the same line.
+
 ## [0.5.1] - 2026-12-25
 
 ### Fixed
