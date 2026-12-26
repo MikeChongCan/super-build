@@ -246,6 +246,16 @@ func TestUnfinishedTestRuns(t *testing.T) {
 			t.Errorf("%s: %d, %v", name, p.Unfinished(), err)
 		}
 	}
+	// Output of swift test for a package whose second test calls exit(0). The exit code was 0.
+	early, err := os.Open(filepath.Join("testdata", "real_swift_testing_exit.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer early.Close()
+	p := New(Options{})
+	if err := p.ParseReader(early); err != nil || p.Unfinished() != 1 {
+		t.Errorf("exit(0) in a test: %d, %v", p.Unfinished(), err)
+	}
 	for _, log := range []string{"real_swift_testing_inputs.log", "real_test_file_path.log", "swift_testing_failure.log"} {
 		data, err := os.ReadFile(filepath.Join("testdata", log))
 		if err != nil {
