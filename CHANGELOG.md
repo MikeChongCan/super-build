@@ -4,6 +4,8 @@ All important changes are in this file. The format is [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+## [0.5.4] - 2026-12-26
+
 ### Fixed
 
 - A waiting build notices when `[builds] max_parallel` changes. Before, a build that joined the line earlier kept the old limit and held up all builds behind it.
