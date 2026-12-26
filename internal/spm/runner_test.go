@@ -1,6 +1,7 @@
 package spm
 
 import (
+	"bytes"
 	"context"
 	"io"
 	"os"
@@ -10,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/MikeChongCan/super-build/internal/cache"
 	"github.com/MikeChongCan/super-build/internal/config"
 	"github.com/MikeChongCan/super-build/internal/model"
 	"github.com/MikeChongCan/super-build/internal/paths"
@@ -181,4 +183,258 @@ func TestExplicitLog(t *testing.T) {
 	if b, err := os.ReadFile(path); err != nil || string(b) != "complete\n" {
 		t.Fatalf("log %q: %v", b, err)
 	}
+}
+
+func TestCacheScratchPathAndArgOrder(t *testing.T) {
+	env := newEnv(t, `printf '%s\n' "$@"`)
+	env.Settings.SPMBuildDir = config.SPMBuildDirCache
+	unitOne := xcode.LogUnit("spm", filepath.Join(env.RepoRoot, "Packages", "One"))
+	wantOne := filepath.Join(env.Store.Path(cache.DerivedData, unitOne), "build")
+	req := RunRequest{Action: "build", Package: "One", Target: "T", ExtraArgs: []string{"-v"}, DryRun: true}
+
+	dry := run(env, req)
+	if !dry.OK {
+		t.Fatalf("dry run failed: %+v", dry)
+	}
+	wantCmd := []string{"xcrun", "swift", "build", "--scratch-path", wantOne, "--target", "T", "-v"}
+	if !slices.Equal(dry.DryRun.Command, wantCmd) {
+		t.Errorf("dry run command = %q, want %q", dry.DryRun.Command, wantCmd)
+	}
+	if dry.Paths.ScratchPath != wantOne {
+		t.Errorf("dry run ScratchPath = %q, want %q", dry.Paths.ScratchPath, wantOne)
+	}
+	if _, err := os.Stat(env.Settings.CacheRoot); !os.IsNotExist(err) {
+		t.Errorf("dry run created cache root: %v", err)
+	}
+
+	req.DryRun = false
+	real := run(env, req)
+	if !real.OK {
+		t.Fatalf("real run failed: %+v", real)
+	}
+	if real.Paths.ScratchPath != wantOne {
+		t.Errorf("real run ScratchPath = %q, want %q", real.Paths.ScratchPath, wantOne)
+	}
+	data, err := os.ReadFile(real.Paths.RawLogPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gotArgs := strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")
+	if !slices.Equal(gotArgs, dry.DryRun.Command[1:]) {
+		t.Errorf("real run args = %q, want %q", gotArgs, dry.DryRun.Command[1:])
+	}
+	marker := filepath.Join(env.Store.Path(cache.DerivedData, unitOne), ".super-build-owner")
+	if _, err := os.Stat(marker); err != nil {
+		t.Errorf("missing unit marker %s: %v", marker, err)
+	}
+
+	unitTwo := xcode.LogUnit("spm", filepath.Join(env.RepoRoot, "Packages", "Two"))
+	if unitTwo == unitOne {
+		t.Fatalf("packages One and Two share unit %s", unitOne)
+	}
+	two := run(env, RunRequest{Action: "build", Package: "Two"})
+	if !two.OK {
+		t.Fatalf("package Two failed: %+v", two)
+	}
+	wantTwo := filepath.Join(env.Store.Path(cache.DerivedData, unitTwo), "build")
+	if two.Paths.ScratchPath != wantTwo || two.Paths.ScratchPath == real.Paths.ScratchPath {
+		t.Errorf("package Two ScratchPath = %q, want %q (different from %q)", two.Paths.ScratchPath, wantTwo, real.Paths.ScratchPath)
+	}
+}
+
+func TestCacheExtraArgsOverride(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		extra []string
+	}{
+		{"scratch-path space", []string{"--scratch-path", "X"}},
+		{"scratch-path equals", []string{"--scratch-path=X"}},
+		{"build-path space", []string{"--build-path", "X"}},
+		{"package-path space", []string{"--package-path", "X"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			env := newEnv(t, `printf '%s\n' "$@"`)
+			env.Settings.SPMBuildDir = config.SPMBuildDirCache
+			r := run(env, RunRequest{Action: "build", Package: "One", ExtraArgs: tc.extra})
+			if !r.OK {
+				t.Fatalf("run failed: %+v", r)
+			}
+			if r.Paths.ScratchPath != "" {
+				t.Errorf("ScratchPath = %q, want empty", r.Paths.ScratchPath)
+			}
+			data, err := os.ReadFile(r.Paths.RawLogPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			unit := xcode.LogUnit("spm", filepath.Join(env.RepoRoot, "Packages", "One"))
+			managed := filepath.Join(env.Store.Path(cache.DerivedData, unit), "build")
+			if strings.Contains(string(data), managed) {
+				t.Errorf("managed scratch path %s passed despite override %v: %s", managed, tc.extra, data)
+			}
+			entries, err := os.ReadDir(filepath.Join(env.Settings.CacheRoot, string(cache.DerivedData)))
+			if err != nil && !os.IsNotExist(err) {
+				t.Fatal(err)
+			}
+			if len(entries) > 0 {
+				t.Errorf("created DerivedData entries despite override: %v", entries)
+			}
+		})
+	}
+}
+
+func TestCacheOwnDerivedData(t *testing.T) {
+	env := newEnv(t, `printf '%s\n' "$@"`)
+	ownDD := paths.AbsReal(t.TempDir())
+	reloaded, err := xcode.Load(config.Settings{
+		CacheRoot:    env.Settings.CacheRoot,
+		DerivedData:  ownDD,
+		DeveloperDir: env.Settings.DeveloperDir,
+		SPMBuildDir:  config.SPMBuildDirCache,
+		TailLines:    40,
+	}, env.RepoRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reloaded.Project.SPM.PackagesDir = "Packages"
+
+	var progress bytes.Buffer
+	r := Execute(context.Background(), reloaded, RunRequest{Action: "build", Package: "One"}, &progress)
+	if !r.OK {
+		t.Fatalf("run failed: %+v", r)
+	}
+	if r.Paths.ScratchPath != "" {
+		t.Errorf("ScratchPath = %q, want empty", r.Paths.ScratchPath)
+	}
+	data, err := os.ReadFile(r.Paths.RawLogPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(data), "--scratch-path") {
+		t.Errorf("passed --scratch-path with SUPER_BUILD_DERIVED_DATA set: %s", data)
+	}
+	if entries, err := os.ReadDir(ownDD); err != nil || len(entries) != 0 {
+		t.Errorf("DerivedData not empty: %v %v", entries, err)
+	}
+	if !strings.Contains(progress.String(), "SUPER_BUILD_DERIVED_DATA") {
+		t.Errorf("progress = %q, want SUPER_BUILD_DERIVED_DATA note", progress.String())
+	}
+}
+
+func TestCacheStatusAndPrune(t *testing.T) {
+	env := newEnv(t, `while [ $# -gt 0 ]; do
+	if [ "$1" = "--scratch-path" ]; then
+		mkdir -p "$2"
+		echo built > "$2/artifact"
+	fi
+	shift
+done`)
+	env.Settings.SPMBuildDir = config.SPMBuildDirCache
+	unit := xcode.LogUnit("spm", filepath.Join(env.RepoRoot, "Packages", "One"))
+
+	r := run(env, RunRequest{Action: "build", Package: "One"})
+	if !r.OK {
+		t.Fatalf("run failed: %+v", r)
+	}
+	status := env.Store.Status(time.Now())
+	var found bool
+	for _, e := range status.DerivedData {
+		if e.Name == unit {
+			found = true
+			if !e.Owned {
+				t.Errorf("unit %s Owned = false, want true", unit)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("unit %s not listed in Status: %+v", unit, status.DerivedData)
+	}
+	rep, err := env.Store.Prune(cache.PruneOptions{
+		Force:  true,
+		Limits: config.Limits{MaxIdleDays: 1},
+		Now:    time.Now().Add(48 * time.Hour),
+	})
+	if err != nil {
+		t.Fatalf("Prune failed: %v", err)
+	}
+	if len(rep.Actions) == 0 {
+		t.Errorf("Prune performed no actions: %+v", rep)
+	}
+	if _, err := os.Stat(env.Store.Path(cache.DerivedData, unit)); !os.IsNotExist(err) {
+		t.Errorf("unit %s still exists after Prune: %v", unit, err)
+	}
+}
+
+func TestCacheNotesOldBuildDir(t *testing.T) {
+	env := newEnv(t, "exit 0")
+	pkgDir := filepath.Join(env.RepoRoot, "Packages", "One")
+	oldBuild := filepath.Join(pkgDir, ".build")
+	marker := filepath.Join(oldBuild, "keep")
+	write(t, marker, "keep")
+	wantNote := "super-build: note: " + oldBuild + " is no longer used by super-build; delete it if nothing else needs it"
+
+	for _, tc := range []struct {
+		name     string
+		mode     string
+		extra    []string
+		wantNote bool
+	}{
+		{"cache active", config.SPMBuildDirCache, nil, true},
+		{"package mode", config.SPMBuildDirPackage, nil, false},
+		{"cache overridden by scratch-path", config.SPMBuildDirCache, []string{"--scratch-path", "X"}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			env.Settings.SPMBuildDir = tc.mode
+			var progress bytes.Buffer
+			r := Execute(context.Background(), env, RunRequest{Action: "build", Package: "One", ExtraArgs: tc.extra}, &progress)
+			if !r.OK {
+				t.Fatalf("run failed: %+v", r)
+			}
+			got := strings.Contains(progress.String(), wantNote)
+			if got != tc.wantNote {
+				t.Errorf("note present = %v, want %v; progress = %q", got, tc.wantNote, progress.String())
+			}
+			if b, err := os.ReadFile(marker); err != nil || string(b) != "keep" {
+				t.Errorf(".build/keep modified or removed: %q %v", b, err)
+			}
+		})
+	}
+}
+
+func TestCacheUnitLock(t *testing.T) {
+	env := newEnv(t, "exit 0")
+	env.Settings.SPMBuildDir = config.SPMBuildDirCache
+	unit := xcode.LogUnit("spm", filepath.Join(env.RepoRoot, "Packages", "One"))
+
+	t.Run("busy fails immediately", func(t *testing.T) {
+		env.Settings.LockWait = 0
+		lock, err := env.Store.Lock(cache.DerivedData, unit, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer lock.Release()
+		r := run(env, RunRequest{Action: "build", Package: "One"})
+		if r.ErrorCode != model.CodeBusy || r.ExitCode != model.ExitLockBusy {
+			t.Errorf("got %+v, want %s/%d", r, model.CodeBusy, model.ExitLockBusy)
+		}
+	})
+
+	t.Run("waits and succeeds", func(t *testing.T) {
+		env.Settings.LockWait = 2 * time.Second
+		lock, err := env.Store.Lock(cache.DerivedData, unit, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		done := make(chan struct{})
+		go func() {
+			time.Sleep(100 * time.Millisecond)
+			lock.Release()
+			close(done)
+		}()
+		defer func() { <-done }()
+
+		r := run(env, RunRequest{Action: "build", Package: "One"})
+		if !r.OK {
+			t.Errorf("expected wait to succeed, got %+v", r)
+		}
+	})
 }

@@ -142,3 +142,20 @@ func TestXcodeFirstCleanupPreview(t *testing.T) {
 		t.Fatal(report, err)
 	}
 }
+
+func TestXcodeLayoutSPMUnit(t *testing.T) {
+	root := paths.AbsReal(t.TempDir())
+	s := newStore(t, func(c *config.Settings) { c.XcodeCacheRoot = root })
+	spm := makeUnit(t, s, DerivedData, "spm-pkg-1234", "", 30*24*time.Hour)
+	status := s.Status(time.Now())
+	if len(status.DerivedData) != 1 || status.DerivedData[0].Name != spm.name || !status.DerivedData[0].Owned {
+		t.Fatalf("bad SPM unit status: %+v", status.DerivedData)
+	}
+	if _, err := Open(config.Settings{CacheRoot: t.TempDir(), XcodeCacheRoot: root, CASPath: filepath.Join(spm.path, "nested")}); err == nil {
+		t.Error("accepted overlapping path inside spm-* unit")
+	}
+	report, err := s.Prune(PruneOptions{Force: true, Limits: config.Limits{MaxIdleDays: 1}})
+	if err != nil || exists(spm.path) {
+		t.Fatalf("SPM unit was not pruned: %+v %v", report, err)
+	}
+}
