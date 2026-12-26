@@ -36,6 +36,9 @@ func TestGoldenLogFixtures(t *testing.T) {
 		{name: "real_build_cached", logFile: "real_build_cached.log", remarksEnabled: true},
 		{name: "real_build_error", logFile: "real_build_error.log", exitCode: 65},
 		{name: "real_test_file_path", logFile: "real_test_file_path.log", exitCode: 65},
+		// Output of swift test for a small package: inputs, a raw name, a thrown error, skipped tests and
+		// a known issue. Of 9 tests, 4 fail and 2 are skipped.
+		{name: "real_swift_testing_inputs", logFile: "real_swift_testing_inputs.log", exitCode: 1},
 	}
 
 	for _, tc := range cases {

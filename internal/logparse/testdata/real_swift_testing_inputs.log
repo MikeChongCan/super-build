@@ -1,0 +1,47 @@
+Build complete! (9.82 sec)
+Test Suite 'All tests' started at 2026-12-25 18:02:28.575.
+Test Suite 'All tests' passed at 2026-12-25 18:02:28.577.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.002) seconds
+◇ Test run started.
+↳ Testing Library Version: 2503
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Test isPositive(number:) started.
+◇ Test passes() started.
+◇ Test "adds, "at" once" started.
+◇ Test throwsAnError() started.
+◇ Test isOdd(number:) started.
+➜ Test isSkipped() skipped: "not ready"
+➜ Test isSkippedToo() skipped.
+◇ Test "raw name with spaces" started.
+◇ Test knownIssue() started.
+◇ Test case passing 1 argument number → 1 to isOdd(number:) started.
+◇ Test case passing 1 argument number → 1 to isPositive(number:) started.
+◇ Test case passing 1 argument number → 2 to isOdd(number:) started.
+◇ Test case passing 2 arguments text → "a", count → 1 to "adds, "at" once" started.
+◇ Test case passing 2 arguments text → "b at c.swift:1:2: x", count → 1 to "adds, "at" once" started.
+✔ Test passes() passed after 0.001 seconds.
+◇ Test case passing 1 argument number → 2 to isPositive(number:) started.
+◇ Test case passing 1 argument number → 3 to isOdd(number:) started.
+✔ Test isPositive(number:) with 2 test cases passed after 0.001 seconds.
+✘ Test throwsAnError() recorded an issue at InputsTests.swift:9:2: Caught error: Failure()
+━ Test knownIssue() recorded a known issue at InputsTests.swift:12:44: Expectation failed: Bool(false)
+↳ Bool(false) → false
+↳   false → ()
+✘ Test "adds, "at" once" recorded an issue with 2 arguments text → "b at c.swift:1:2: x", count → 1 at InputsTests.swift:6:112: Expectation failed: text.count == count
+↳ text.count == count → false
+↳   text.count → 19
+↳   count → 1
+✘ Test "raw name with spaces" recorded an issue at InputsTests.swift:8:39: Expectation failed: Bool(false)
+↳ Bool(false) → false
+↳   false → ()
+✘ Test isOdd(number:) recorded an issue with 1 argument number → 2 at InputsTests.swift:5:55: Expectation failed: number % 2 == 1
+↳ number % 2 == 1 → false
+↳   number % 2 → 0
+✘ Test throwsAnError() failed after 0.001 seconds with 1 issue.
+━ Test knownIssue() passed after 0.001 seconds with 1 known issue.
+✘ Test "raw name with spaces" failed after 0.001 seconds with 1 issue.
+✘ Test isOdd(number:) with 3 test cases failed after 0.001 seconds with 1 issue.
+✘ Test "adds, "at" once" with 2 test cases failed after 0.001 seconds with 1 issue.
+✘ Test run with 9 tests in 0 suites failed after 0.001 seconds with 5 issues (including 1 known issue).
+Note: Some test targets reported failures:
+  - InputsTests (Swift Testing)

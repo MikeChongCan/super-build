@@ -23,6 +23,9 @@ const (
 	maxTailLine = 400
 )
 
+// swiftTestInputs skips the values in quotes: a text can look like a source location.
+const swiftTestInputs = `(?: with \d+ arguments? (?:"(?:[^"\\]|\\.)*"|[^"])*?)?`
+
 // swiftTestName is a display name in quotes, or a function name. A raw identifier has
 // spaces between backticks.
 const swiftTestName = `(?:"(.+?)"|((?:` + "`[^`]+`" + `)?\S+))`
@@ -44,9 +47,9 @@ var (
 	// with several inputs has "with 2 test cases" and "with 1 argument x → 1" in its lines.
 	reSwiftTestingEnd   = regexp.MustCompile(`[✔✘➜━] Test ` + swiftTestName + `(?: with \d+ test cases?)? (passed|failed|was cancelled) after ([0-9.]+) seconds`)
 	reSwiftTestingSkip  = regexp.MustCompile(`[➜◇] Test ` + swiftTestName + ` skipped`)
-	reSwiftTestingIssue = regexp.MustCompile(`✘ Test ` + swiftTestName + ` recorded an issue(?: with \d+ arguments? .*?)? at ([^:\s]+):(\d+)(?::\d+)?:\s*(.+)$`)
+	reSwiftTestingIssue = regexp.MustCompile(`✘ Test ` + swiftTestName + ` recorded an issue` + swiftTestInputs + ` at ([^:\s]+):(\d+)(?::\d+)?:\s*(.+)$`)
 	// An issue without a source location, for example a thrown error.
-	reSwiftTestingNoLoc = regexp.MustCompile(`✘ Test ` + swiftTestName + ` recorded an issue(?: with \d+ arguments? .*?)?: (.+)$`)
+	reSwiftTestingNoLoc = regexp.MustCompile(`✘ Test ` + swiftTestName + ` recorded an issue` + swiftTestInputs + `: (.+)$`)
 	reSwiftTestingRun   = regexp.MustCompile(`(?:✔|✘) Test run with (\d+) tests? in \d+ suites? (passed|failed) after [0-9.]+ seconds(?: with (\d+) issues?)?`)
 
 	// Linker / CodeSign / xcodebuild top-level errors
