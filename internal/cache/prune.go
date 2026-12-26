@@ -36,6 +36,9 @@ type PruneOptions struct {
 	DryRun bool
 	// Force measures all folders even when the last scan was a short time ago.
 	Force bool
+	// Wait is how long to wait for another cleanup. 0: that one is enough, return an empty report.
+	// More: somebody asked for this cleanup, so the error is busy when it cannot start.
+	Wait time.Duration
 	// Free returns the free bytes of the volume that holds the cache. Default DiskFree.
 	Free func(path string) int64
 	Now  time.Time
@@ -102,8 +105,7 @@ type pruner struct {
 	rep  *model.CleanReport
 }
 
-// Prune deletes old cache folders. Only one prune runs at a time. A prune that starts during
-// another one returns an empty report.
+// Prune deletes old cache folders. Only one prune runs at a time, see PruneOptions.Wait.
 func (s *Store) Prune(opts PruneOptions) (*model.CleanReport, error) {
 	if opts.Now.IsZero() {
 		opts.Now = time.Now()
@@ -126,10 +128,10 @@ func (s *Store) Prune(opts PruneOptions) (*model.CleanReport, error) {
 		return p.rep, nil // nothing was built yet
 	}
 	if !opts.DryRun {
-		lock, err := s.LockMachine("prune", "the cache cleanup", 0)
+		lock, err := s.LockMachine("prune", "the cache cleanup", opts.Wait)
 		if err != nil {
 			var e *model.Error
-			if errors.As(err, &e) && e.Code == model.CodeBusy {
+			if opts.Wait == 0 && errors.As(err, &e) && e.Code == model.CodeBusy {
 				p.rep.Warnings = append(p.rep.Warnings, e.Message)
 				return p.rep, nil
 			}

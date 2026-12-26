@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"syscall"
 	"testing"
 	"time"
 
@@ -698,5 +699,24 @@ func TestUserPathLockIgnoresCase(t *testing.T) {
 	}
 	if a, b := lockOf("Mine"), lockOf("mine"); a != b {
 		t.Errorf("two locks for one folder: %s and %s", a, b)
+	}
+}
+
+// A cleanup that somebody asked for must not end with an empty report because of one in the background.
+func TestPruneWaits(t *testing.T) {
+	s := newStore(t, nil)
+	old := makeUnit(t, s, DerivedData, "old", "", 30*24*time.Hour).path
+	opts := PruneOptions{Force: true, Limits: config.Limits{MaxIdleDays: 14}}
+	pid := holdInOtherProcess(t, filepath.Join(s.Root, string(locks), "prune.lock"))
+
+	opts.Wait = 100 * time.Millisecond
+	var e *model.Error
+	if _, err := s.Prune(opts); !errors.As(err, &e) || e.Code != model.CodeBusy || !exists(old) {
+		t.Errorf("the other cleanup did not end: %v", err)
+	}
+	opts.Wait = time.Minute
+	time.AfterFunc(200*time.Millisecond, func() { _ = syscall.Kill(pid, syscall.SIGKILL) })
+	if _, err := s.Prune(opts); err != nil || exists(old) {
+		t.Errorf("the other cleanup ended: %v, old folder there: %v", err, exists(old))
 	}
 }

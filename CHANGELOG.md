@@ -8,6 +8,7 @@ All important changes are in this file. The format is [Keep a Changelog](https:/
 
 - Swift Testing results: a failed test with several inputs (`with 2 test cases`) is in `failing_tests` and `tests_failed`. It was counted as passed. `ok` and the exit code were correct, because they come from the exit code of the build tool.
 - Skipped and cancelled Swift Testing tests are counted in `tests_skipped`, no longer as passed.
+- `super-build cache clean` waits up to 5 minutes for a cleanup that a build started in the background, and then fails with `busy`. Before, it did nothing and answered `ok`.
 - `failing_tests` has the message of an issue that has inputs or no source location, for example a thrown error.
 
 ## [0.5.0] - 2026-12-25
