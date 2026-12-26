@@ -4,6 +4,8 @@ All important changes are in this file. The format is [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-25
+
 ### Fixed
 
 - Swift Testing results: a failed test with several inputs (`with 2 test cases`) is in `failing_tests` and `tests_failed`. It was counted as passed. `ok` and the exit code were correct, because they come from the exit code of the build tool.
