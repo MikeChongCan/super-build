@@ -100,6 +100,8 @@ func TestResults(t *testing.T) {
 case "$*" in
 *Pass*) echo "✔ Test run with 4 tests in 1 suite passed after 0.010 seconds." ;;
 *Fail*) echo "✘ Test a() recorded an issue at A.swift:1:2: no"; echo "✘ Test a() failed after 0.1 seconds with 1 issue."; exit 1 ;;
+*Inputs*) echo "✘ Test a(x:) with 2 test cases failed after 0.1 seconds with 1 issue."; exit 1 ;;
+*Unknown*) echo "✘ Test a() went wrong in a new way"; exit 1 ;;
 *Error*) echo "$PWD/A.swift:3:4: error: broken"; exit 17 ;;
 *Hang*) sleep 30 ;;
 esac`)
@@ -114,6 +116,15 @@ esac`)
 	r = run(env, RunRequest{Action: "test", Package: "One", Filter: "Fail"})
 	if r.ErrorCode != model.CodeTestFailed || r.ExitCode != 1 || len(r.FailingTests) != 1 || len(r.NextSteps) == 0 {
 		t.Errorf("fail: %+v", r)
+	}
+	r = run(env, RunRequest{Action: "test", Package: "One", Filter: "Inputs"})
+	if r.OK || r.ErrorCode != model.CodeTestFailed || r.ExitCode != 1 || len(r.FailingTests) != 1 || r.Summary.TestsFailed != 1 {
+		t.Errorf("only a test with several inputs fails: %+v %+v", r, r.Summary)
+	}
+	// The exit code decides, also when the parser does not know the line.
+	r = run(env, RunRequest{Action: "test", Package: "One", Filter: "Unknown"})
+	if r.OK || r.ErrorCode != model.CodeTestFailed || r.ExitCode != 1 || len(r.Tail) == 0 {
+		t.Errorf("unknown failure: %+v", r)
 	}
 	r = run(env, RunRequest{Action: "build", Package: "One", Target: "Error"})
 	if r.ErrorCode != model.CodeBuildFailed || r.ExitCode != 17 || len(r.Errors) != 1 || r.Errors[0].File != "Packages/One/A.swift" {
