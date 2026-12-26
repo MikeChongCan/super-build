@@ -35,6 +35,11 @@ func TestMain(m *testing.M) {
 			return 1
 		}
 		defer os.RemoveAll(dir)
+		// Never the slots of this Mac: a test that fails would block its real builds.
+		if err := os.Setenv("SUPER_BUILD_SLOTS_DIR", filepath.Join(dir, "slots")); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
 		realCLI = filepath.Join(dir, "super-build")
 		if out, err := exec.Command("go", "build", "-o", realCLI, "../../cmd/super-build").CombinedOutput(); err != nil {
 			fmt.Fprintf(os.Stderr, "build the CLI: %v\n%s", err, out)
@@ -387,15 +392,16 @@ type slowBuild struct {
 	env       []string
 }
 
+// It ends by itself when the folder of the test is gone, so a failed test leaves no process behind.
 func newSlowBuild(t *testing.T) *slowBuild {
 	tmp := t.TempDir()
 	b := &slowBuild{t: t, tmp: tmp, repo: filepath.Join(tmp, "repo")}
 	dev := filepath.Join(tmp, "Xcode.app", "Contents", "Developer")
 	writeScript(t, filepath.Join(dev, "usr", "bin", "xcodebuild"), `case "$*" in *-resolvePackageDependencies*) exit 0 ;; esac
 trap '' TERM
-sh -c 'trap "" TERM; exec >/dev/null 2>&1; echo $$ > "$1"; while :; do sleep 0.2; done' _ "$PIDS/child" &
+sh -c 'trap "" TERM; exec >/dev/null 2>&1; echo $$ > "$1"; while [ -d "$PIDS" ]; do sleep 0.2; done' _ "$PIDS/child" &
 echo $$ > "$PIDS/xcodebuild"
-while :; do sleep 0.2; done
+while [ -d "$PIDS" ]; do sleep 0.2; done
 `)
 	for path, text := range map[string]string{
 		".git": "gitdir: elsewhere", "App.xcodeproj/project.pbxproj": "{ objects = {}; }",
@@ -404,7 +410,7 @@ while :; do sleep 0.2; done
 		writeScript(t, filepath.Join(b.repo, path), text)
 	}
 	b.env = append(os.Environ(), "DEVELOPER_DIR="+dev, "PIDS="+tmp, "SUPER_BUILD_CACHE_ROOT="+filepath.Join(tmp, "cache"),
-		"XDG_CONFIG_HOME="+tmp, "SUPER_BUILD_AUTOCLEAN=false", "SUPER_BUILD_KILL_GRACE_MS=300")
+		"XDG_CONFIG_HOME="+tmp, "SUPER_BUILD_SLOTS_DIR="+filepath.Join(tmp, "slots"), "SUPER_BUILD_AUTOCLEAN=false", "SUPER_BUILD_KILL_GRACE_MS=300")
 	return b
 }
 
