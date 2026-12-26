@@ -25,6 +25,7 @@ bash "$TMPDIR/super-build-install.sh"
 - One worktree can run one build at a time. Different worktrees can build at the same time.
 - Only a few builds run at the same time on one Mac. The others wait in line and say so on stderr every 20 seconds: `waiting for a build slot: place 2 of 3 in line`. This is not a hang. Do not stop the command and do not start it again: you would lose your place. `super-build doctor` shows who runs and who waits.
 - A build that cannot use super-build: `super-build slot -- ./build.sh` runs any command in the same line.
+- `--alone` runs a build while no other build runs. Use it only for tests that fail on a busy Mac because of time limits: all slots stay empty for it.
 - `--timeout` starts when the build has its slot. Your own limit for the command must also have time for the line. To give up earlier, use `--wait-timeout 30m`.
 - The complete log is in `paths.raw_log_path`. Read it only when `errors` is not enough.
 

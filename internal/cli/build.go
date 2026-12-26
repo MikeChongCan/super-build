@@ -93,6 +93,7 @@ func (a *app) xcodeAction(action, short string) *cobra.Command {
 				req.RunEnv[k] = v
 			}
 			req.ExtraArgs = args
+			req.Alone = a.alone
 			env, err := a.env()
 			if err != nil {
 				return nil, err
@@ -144,6 +145,7 @@ func (a *app) spmCmd() *cobra.Command {
 					return nil, err
 				}
 				req.ExtraArgs = args
+				req.Alone = a.alone
 				env, err := a.env()
 				if err != nil {
 					return nil, err
@@ -194,7 +196,7 @@ starts uses the same slot. There is a JSON result only when the command did not 
 			if err != nil {
 				return nil, err
 			}
-			slot, err := env.TakeSlot(c.Context(), "slot "+filepath.Base(args[0]), limit, a.stderr)
+			slot, err := env.TakeSlot(c.Context(), "slot "+filepath.Base(args[0]), limit, a.alone, a.stderr)
 			if err != nil {
 				return nil, err
 			}

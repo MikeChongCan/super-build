@@ -38,6 +38,7 @@ type xcodeInput struct {
 	ExtraArgs      []string `json:"extra_args,omitempty" jsonschema:"More arguments for xcodebuild"`
 	TimeoutSec     int      `json:"timeout_sec,omitempty" jsonschema:"Stop after this many seconds. The time in the line for a build slot does not count. Default: no limit"`
 	WaitTimeoutSec int      `json:"wait_timeout_sec,omitempty" jsonschema:"Give up when no build slot is free after this many seconds. Default: no limit"`
+	Alone          bool     `json:"alone,omitempty" jsonschema:"Wait until no other build runs, and let no other build start until this one ends. For tests with time limits"`
 }
 
 type xcodeTestInput struct {
@@ -74,6 +75,7 @@ type spmInput struct {
 	ExtraArgs      []string `json:"extra_args,omitempty" jsonschema:"More arguments for swift"`
 	TimeoutSec     int      `json:"timeout_sec,omitempty" jsonschema:"Stop after this many seconds. The time in the line for a build slot does not count. Default: from the config, else no limit"`
 	WaitTimeoutSec int      `json:"wait_timeout_sec,omitempty" jsonschema:"Give up when no build slot is free after this many seconds. Default: no limit"`
+	Alone          bool     `json:"alone,omitempty" jsonschema:"Wait until no other build runs, and let no other build start until this one ends. For tests with time limits"`
 }
 
 type spmBuildInput struct {
@@ -183,6 +185,7 @@ func (in xcodeInput) add(a *args) {
 	in.targetInput.add(a)
 	a.num("--timeout", in.TimeoutSec)
 	a.num("--wait-timeout", in.WaitTimeoutSec)
+	a.bool("--alone", in.Alone)
 	a.state("--cache-remarks", in.CacheRemarks)
 	a.bool("--dry-run", in.DryRun)
 }
@@ -191,6 +194,7 @@ func (in spmInput) add(a *args) {
 	in.repoInput.add(a)
 	a.num("--timeout", in.TimeoutSec)
 	a.num("--wait-timeout", in.WaitTimeoutSec)
+	a.bool("--alone", in.Alone)
 	a.str("--package", in.Package)
 	a.str("--package-path", in.PackagePath)
 	a.str("--triple", in.Triple)

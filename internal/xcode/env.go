@@ -31,10 +31,10 @@ type Env struct {
 }
 
 // TakeSlot waits until this Mac may run one more build.
-func (env *Env) TakeSlot(ctx context.Context, command string, limit time.Duration, progress io.Writer) (*slots.Slot, error) {
+func (env *Env) TakeSlot(ctx context.Context, command string, limit time.Duration, alone bool, progress io.Writer) (*slots.Slot, error) {
 	s := env.Settings
 	return slots.Acquire(ctx, slots.Options{
-		Dir: s.SlotsDir, Max: s.MaxBuilds, CurrentMax: currentMax(s.MaxBuilds), CI: s.CI, Inherited: s.SlotOwner, WaitLimit: limit, Self: env.Self,
+		Dir: s.SlotsDir, Max: s.MaxBuilds, CurrentMax: currentMax(s.MaxBuilds), CI: s.CI, Alone: alone, Inherited: s.SlotOwner, WaitLimit: limit, Self: env.Self,
 		Say: func(format string, args ...any) { fmt.Fprintf(progress, "super-build: "+format+"\n", args...) },
 	}, command, env.RepoRoot)
 }

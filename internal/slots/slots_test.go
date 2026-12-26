@@ -448,8 +448,17 @@ func TestNestedBuild(t *testing.T) {
 // slot starts `super-build slot -- sh -c script` in the project name.
 func (m *mac) slot(name, script string, vars ...string) *build {
 	m.t.Helper()
+	return m.slotCommand(false, name, script, vars...)
+}
+
+func (m *mac) slotCommand(alone bool, name, script string, vars ...string) *build {
+	m.t.Helper()
 	write(m.t, m.path(name, ".git"), "")
-	b := &build{m: m, name: name, cmd: exec.Command(cli, "slot", "--", "sh", "-c", script)}
+	args := []string{"slot"}
+	if alone {
+		args = append(args, "--alone")
+	}
+	b := &build{m: m, name: name, cmd: exec.Command(cli, append(args, "--", "sh", "-c", script)...)}
 	b.cmd.Dir, b.cmd.Env = filepath.Join(m.tmp, name), append(slices.Clone(m.vars), vars...)
 	b.cmd.Stdout, b.cmd.Stderr = &b.stdout, &b.stderr
 	b.cmd.WaitDelay = time.Second
@@ -562,4 +571,101 @@ func TestReportsAgain(t *testing.T) {
 	if !errors.As(err, &e) || e.Code != model.CodeSlotTimeout || len(lines) < 2 || !strings.Contains(lines[0], "waited 0s") {
 		t.Errorf("%v, %q", err, lines)
 	}
+}
+
+func TestAlone(t *testing.T) {
+	m := newMac(t)
+	m.vars = append(m.vars, "SUPER_BUILD_MAX_PARALLEL=3")
+	a, b := m.start("a"), m.start("b")
+	a.builds()
+	b.builds()
+	alone := m.start("alone", "--alone")
+	alone.waits()
+	c := m.start("c")
+	c.waits() // one slot is free, but it is for the build that is first in line
+	m.let("a")
+	a.succeeds()
+	time.Sleep(3 * pollInterval)
+	if got := m.order(); got != "a b" && got != "b a" {
+		t.Errorf("a build started before the one that wants to be alone: %q", got)
+	}
+	if s := m.status(); len(s.Running) != 1 || s.Running[0].Project != "b" || len(s.Waiting) != 2 || s.Waiting[0].Project != "alone" {
+		t.Errorf("status while it waits: %+v", s)
+	}
+	m.let("b")
+	b.succeeds()
+	alone.builds()
+	d := m.start("d")
+	d.waits()
+	time.Sleep(3 * pollInterval)
+	if s := m.status(); len(s.Running) != 1 || s.Running[0].Project != "alone" || len(s.Waiting) != 2 {
+		t.Errorf("status while it runs: %+v", s)
+	}
+	m.let("alone")
+	if r := alone.succeeds(); r.Timing.WaitedMS == 0 {
+		t.Error("waited_ms is 0")
+	}
+	c.builds()
+	d.builds() // both at the same time: every slot is free again
+	m.let("c")
+	m.let("d")
+	c.succeeds()
+	d.succeeds()
+}
+
+// Without giving slots back, the first build and the CI job would wait for each other forever.
+func TestTwoAlone(t *testing.T) {
+	m := newMac(t)
+	m.vars = append(m.vars, "SUPER_BUILD_MAX_PARALLEL=2")
+	a := m.start("a")
+	a.builds()
+	local := m.start("local", "--alone")
+	local.waits()
+	ci := m.start("ci", "--alone", "CI=1")
+	ci.waits()
+	m.let("a")
+	ci.builds()
+	time.Sleep(3 * pollInterval)
+	if got := m.order(); got != "a ci" {
+		t.Errorf("order %q", got)
+	}
+	m.let("ci")
+	local.builds()
+	m.let("local")
+	local.succeeds()
+}
+
+func TestAloneKilledAndTimedOut(t *testing.T) {
+	m := newMac(t)
+	m.vars = append(m.vars, "SUPER_BUILD_MAX_PARALLEL=3")
+	a := m.start("a")
+	a.builds()
+	killed := m.start("killed", "--alone")
+	killed.waits()
+	late := m.start("late", "--alone", "--wait-timeout=2s")
+	killed.kill()
+	if r := late.result(); r.ErrorCode != model.CodeSlotTimeout {
+		t.Errorf("error code %q", r.ErrorCode)
+	}
+	m.start("b").builds() // the slots that both had are free
+	m.start("c").builds()
+}
+
+func TestSlotCommandAlone(t *testing.T) {
+	m := newMac(t)
+	m.vars = append(m.vars, "SUPER_BUILD_MAX_PARALLEL=2")
+	// The command replaces super-build, and the build in it uses its slot.
+	write(t, m.path("script", "Package.swift"), "")
+	m.let("script")
+	s := m.slotCommand(true, "script", `"$CLI" spm build --json && touch inner && while [ ! -e end ]; do sleep 0.05; done`)
+	m.until("the inner build ends", func() bool { _, err := os.Stat(m.path("script", "inner")); return err == nil })
+	b := m.start("b")
+	b.waits()
+	time.Sleep(3 * pollInterval)
+	if got := m.status(); len(got.Running) != 1 || len(got.Waiting) != 1 {
+		t.Errorf("status %+v", got)
+	}
+	write(t, m.path("script", "end"), "")
+	_ = s.cmd.Wait()
+	b.builds()
 }

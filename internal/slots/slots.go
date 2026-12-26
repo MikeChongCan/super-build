@@ -16,8 +16,13 @@
 //     kills super-build and the build goes on. An fcntl lock survives exec, but a child process does not
 //     get it. So a helper that lives longer than the build, like SWBBuildService, never keeps the slot.
 //
-// fcntl locks belong to a process, so one process can hold only one slot, and it must not open the
-// file of its own slot or place again: closing that would drop the lock.
+// A build that has to be alone (Options.Alone) takes every slot. As the first in line it keeps each slot
+// that becomes free, and it starts when it has all of them. It gives them back when a CI job goes ahead
+// of it. To the others these are normal slots in use,
+// so this also works with versions that do not know it.
+//
+// fcntl locks belong to a process, so a process must not open the file of its own slot or place again:
+// closing that would drop the lock.
 package slots
 
 import (
@@ -71,6 +76,8 @@ type Options struct {
 	// before the owner raised the limit holds up everyone behind it. Nil: Max stays.
 	CurrentMax func() int
 	CI         bool
+	// Alone waits until no other build runs, and no other build starts until this one ends.
+	Alone bool
 	// Inherited is the project of the super-build command that started this one, or empty.
 	Inherited string
 	// WaitLimit is the longest time in the line. 0: no limit.
@@ -120,7 +127,9 @@ func inOrder(waiting []record) {
 
 // Slot is the right to run one build. A nil Slot belongs to a build without a limit.
 type Slot struct {
-	file    *os.File
+	file *os.File
+	// others are the other slots of a build that runs alone. Only super-build holds them, not the build.
+	others  []*os.File
 	project string
 	self    string
 	// Waited is the time in the line.
@@ -132,6 +141,14 @@ func (s *Slot) Release() {
 	if s != nil && s.file != nil {
 		_ = s.file.Close()
 		s.file = nil
+		closeAll(s.others)
+		s.others = nil
+	}
+}
+
+func closeAll(files []*os.File) {
+	for _, f := range files {
+		_ = f.Close()
 	}
 }
 
@@ -189,8 +206,10 @@ func (s *Slot) Become(argv []string) error {
 		return err
 	}
 	if s != nil {
-		if _, err := unix.FcntlInt(s.file.Fd(), unix.F_SETFD, 0); err != nil {
-			return err
+		for _, f := range append([]*os.File{s.file}, s.others...) {
+			if _, err := unix.FcntlInt(f.Fd(), unix.F_SETFD, 0); err != nil {
+				return err
+			}
 		}
 	}
 	return unix.Exec(path, argv, append(os.Environ(), s.Env()...))
@@ -200,6 +219,9 @@ func (s *Slot) Become(argv []string) error {
 // folder cannot be used: a build without a limit is better than no build.
 func Acquire(ctx context.Context, o Options, command, project string) (*Slot, error) {
 	if o.Max == 0 {
+		if o.Alone {
+			o.Say("warning: this build does not run alone: there is no limit for parallel builds (max_parallel = 0)")
+		}
 		return nil, nil
 	}
 	start := time.Now()
@@ -263,6 +285,8 @@ type line struct {
 	Options
 	own    record
 	ticket *os.File // the place in the line
+	// kept are the slots that a build has so far that wants to run alone.
+	kept []*os.File
 
 	// What the last try saw.
 	place, waiting int
@@ -270,6 +294,8 @@ type line struct {
 }
 
 func (l *line) leave() {
+	closeAll(l.kept)
+	l.kept = nil
 	if l.ticket != nil {
 		_ = l.ticket.Close()
 		l.ticket = nil
@@ -284,9 +310,11 @@ func (l *line) try(ctx context.Context) (*Slot, error) {
 	}
 	defer unlock()
 
-	if l.running, err = read(l.Dir, slotFiles, nil); err != nil {
+	inUse, err := read(l.Dir, slotFiles, l.kept...)
+	if err != nil {
 		return nil, err
 	}
+	l.running = builds(inUse, nil)
 	if l.Inherited != "" {
 		if slot, err := l.share(); slot != nil || err != nil {
 			return slot, err
@@ -301,24 +329,59 @@ func (l *line) try(ctx context.Context) (*Slot, error) {
 	if err != nil {
 		return nil, err
 	}
+	l.running = builds(inUse, waiting)
 	waiting = append(waiting, l.own)
 	inOrder(waiting)
 	l.waiting = len(waiting)
 	l.place = slices.IndexFunc(waiting, func(r record) bool { return r.pid == l.own.pid })
-	if l.place >= l.Max-len(l.running) {
+	want := 1
+	if l.Alone {
+		if l.place > 0 {
+			// A CI job went ahead. If it wants to run alone too, each would wait for the other's slots.
+			closeAll(l.kept)
+			l.kept = nil
+			return nil, nil
+		}
+		want = max(l.Max-len(inUse), 1)
+	} else if l.place >= l.Max-len(inUse) {
+		return nil, nil
+	}
+	for len(l.kept) < want {
+		f, err := claim(l.Dir, slotFiles, l.own, l.kept...)
+		if err != nil {
+			return nil, err
+		}
+		l.kept = append(l.kept, f)
+	}
+	if l.Alone && len(inUse) > 0 {
 		return nil, nil
 	}
 	taken := l.own
 	taken.Since = time.Now()
-	f, err := claim(l.Dir, slotFiles, taken)
-	if err != nil {
-		return nil, err
+	for _, f := range l.kept {
+		if err := save(f, taken); err != nil {
+			return nil, err
+		}
 	}
+	f := l.kept[0]
 	if _, err := lock(f.Fd(), unix.F_UNLCK, buildByte, 1); err != nil {
-		_ = f.Close()
 		return nil, err
 	}
-	return &Slot{file: f, project: l.own.Project, self: l.Self}, nil
+	slot := &Slot{file: f, others: l.kept[1:], project: l.own.Project, self: l.Self}
+	l.kept = nil
+	return slot, nil
+}
+
+// builds returns the builds that use the slots, each of them once. A build that still waits only keeps
+// free slots, because it wants to run alone.
+func builds(inUse, waiting []record) (out []record) {
+	for _, r := range inUse {
+		same := func(o record) bool { return o.pid == r.pid }
+		if !slices.ContainsFunc(out, same) && !slices.ContainsFunc(waiting, same) {
+			out = append(out, r)
+		}
+	}
+	return out
 }
 
 // share returns the slot of the command that started this one, or nil when that build is gone. A
@@ -326,6 +389,9 @@ func (l *line) try(ctx context.Context) (*Slot, error) {
 // stays in use while this command runs.
 func (l *line) share() (*Slot, error) {
 	for _, path := range files(l.Dir, slotFiles) {
+		if holds(l.kept, path) {
+			continue
+		}
 		f, r, err := open(path)
 		if err != nil {
 			return nil, err
@@ -356,16 +422,16 @@ func Status(ctx context.Context, dir string, limit int) (*model.SlotsReport, err
 		return rep, err
 	}
 	defer unlock()
-	running, err := read(dir, slotFiles, nil)
+	inUse, err := read(dir, slotFiles)
 	if err != nil {
 		return rep, err
 	}
-	waiting, err := read(dir, waitingFiles, nil)
+	waiting, err := read(dir, waitingFiles)
 	if err != nil {
 		return rep, err
 	}
 	inOrder(waiting)
-	for _, r := range running {
+	for _, r := range builds(inUse, waiting) {
 		rep.Running = append(rep.Running, r.use())
 	}
 	for _, r := range waiting {
@@ -414,22 +480,39 @@ func files(dir, prefix string) (out []string) {
 	}
 }
 
-// claim locks the first file that nobody uses, or a new one, and writes r into it.
-func claim(dir, prefix string, r record) (*os.File, error) {
+// holds says if one of own, files that this process holds, is the file at path.
+func holds(own []*os.File, path string) bool {
+	return slices.ContainsFunc(own, func(f *os.File) bool { return f != nil && f.Name() == path })
+}
+
+// save writes r into a file that this process holds.
+func save(f *os.File, r record) error {
+	data, err := json.Marshal(r)
+	if err != nil {
+		return err
+	}
+	if err := f.Truncate(0); err != nil {
+		return err
+	}
+	_, err = f.WriteAt(data, 0)
+	return err
+}
+
+// claim locks the first file that nobody uses, or a new one, and writes r into it. It leaves out own: to
+// the process that has the lock, its own file looks free.
+func claim(dir, prefix string, r record, own ...*os.File) (*os.File, error) {
 	for n := 1; ; n++ {
-		f, err := os.OpenFile(fmt.Sprintf("%s%d", filepath.Join(dir, prefix), n), os.O_CREATE|os.O_RDWR, 0o600)
+		path := fmt.Sprintf("%s%d", filepath.Join(dir, prefix), n)
+		if holds(own, path) {
+			continue
+		}
+		f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
 		if err != nil {
 			return nil, err
 		}
 		ok, err := lock(f.Fd(), unix.F_WRLCK, superBuildByte, allBytes)
 		if ok {
-			var data []byte
-			if data, err = json.Marshal(r); err == nil {
-				if err = f.Truncate(0); err == nil {
-					_, err = f.WriteAt(data, 0)
-				}
-			}
-			if err == nil {
+			if err = save(f, r); err == nil {
 				return f, nil
 			}
 		}
@@ -440,10 +523,10 @@ func claim(dir, prefix string, r record) (*os.File, error) {
 	}
 }
 
-// read returns the files in use. It leaves out own, a file that this process holds.
-func read(dir, prefix string, own *os.File) (out []record, err error) {
+// read returns the files in use. It leaves out own, the files that this process holds.
+func read(dir, prefix string, own ...*os.File) (out []record, err error) {
 	for _, path := range files(dir, prefix) {
-		if own != nil && own.Name() == path {
+		if holds(own, path) {
 			continue
 		}
 		f, r, err := open(path)

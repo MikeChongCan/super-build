@@ -4,6 +4,12 @@ All important changes are in this file. The format is [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-26
+
+### Added
+
+- `--alone` for `xcode`, `spm` and `slot`: the build waits in line as usual, starts when no other build runs, and no other build starts until it ends. It is for tests with time limits, which fail when other builds use the Mac. It works in a line with older versions of super-build too. `max_parallel = 0` has no line, so there it only gives a warning.
+
 ## [0.5.4] - 2026-12-26
 
 ### Fixed
