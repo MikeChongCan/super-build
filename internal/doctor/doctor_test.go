@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/MikeChongCan/super-build/internal/config"
@@ -65,6 +66,29 @@ func TestRun(t *testing.T) {
 	vars["DEVELOPER_DIR"] = fakeXcode(t, "27.0")
 	if r := Run(t.TempDir(), getenv); !r.OK || check(r, "repository") != "warn" {
 		t.Errorf("%+v %+v", r, r.Doctor)
+	}
+}
+
+func TestRunUserConfigWarning(t *testing.T) {
+	repo, home := t.TempDir(), t.TempDir()
+	write(t, filepath.Join(repo, ".git"), "x")
+	write(t, filepath.Join(home, ".config", "super-build", "config.toml"), "[cache]\nmin_free_gb = 0\n[future]\nflag = true\n")
+	vars := map[string]string{"HOME": home, "DEVELOPER_DIR": fakeXcode(t, "27.3")}
+	getenv := func(name string) string { return vars[name] }
+
+	r := Run(repo, getenv)
+	if !r.OK || r.ExitCode != 0 {
+		t.Fatalf("doctor must succeed with unknown user config key: %+v %+v", r, r.Doctor)
+	}
+	var got *model.DoctorCheck
+	for i := range r.Doctor.Checks {
+		if r.Doctor.Checks[i].Name == "user_config" {
+			got = &r.Doctor.Checks[i]
+			break
+		}
+	}
+	if got == nil || got.Status != "warn" || !strings.Contains(got.Message, "future.flag") || !strings.Contains(got.Message, "config.toml") {
+		t.Fatalf("user_config check = %+v", got)
 	}
 }
 

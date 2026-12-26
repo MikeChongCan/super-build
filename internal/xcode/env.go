@@ -30,6 +30,16 @@ type Env struct {
 	Self string
 }
 
+// WarnSettings prints any user config warnings to progress.
+func (env *Env) WarnSettings(progress io.Writer) {
+	if progress == nil {
+		return
+	}
+	for _, w := range env.Settings.Warnings {
+		fmt.Fprintf(progress, "super-build: warning: %s\n", w)
+	}
+}
+
 // TakeSlot waits until this Mac may run one more build.
 func (env *Env) TakeSlot(ctx context.Context, command string, limit time.Duration, alone bool, progress io.Writer) (*slots.Slot, error) {
 	s := env.Settings

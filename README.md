@@ -195,7 +195,7 @@ build_dir = "package" # or "cache" to put SwiftPM scratch folders in the managed
 
 `[spm] build_dir` (or `SUPER_BUILD_SPM_BUILD_DIR`) controls where SwiftPM puts build output. The default is `"package"` (`<package>/.build`). `"cache"` puts SwiftPM scratch folders in the managed cache, so `max_total_gb`, `min_free_gb`, `max_idle_days` and `cache clean` cover them. Passing `--scratch-path`, `--build-path` or `--package-path` after `--`, or setting `SUPER_BUILD_DERIVED_DATA`, keeps the custom or package location. Existing `.build` folders are never deleted; super-build prints a note on stderr. Scripts that read `.build` directly need `"package"` or the `paths.scratch_path` field from the JSON result.
 
-Flags win over `SUPER_BUILD_` variables, then comes the user config, then the default. `--skip-macro-validation=false` also wins over a `true` in the variables or the user config. `super-build schema` prints every command, flag, variable, config key, error code and result field as JSON.
+Flags win over `SUPER_BUILD_` variables, then comes the user config, then the default. `--skip-macro-validation=false` also wins over a `true` in the variables or the user config. Unknown keys in `~/.config/super-build/config.toml` give a warning and are ignored, so older versions keep working with a newer config; invalid values and unknown keys in `.super-build.toml` stay errors. `super-build schema` prints every command, flag, variable, config key, error code and result field as JSON.
 
 ## What it deletes
 

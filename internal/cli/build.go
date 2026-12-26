@@ -196,6 +196,7 @@ starts uses the same slot. There is a JSON result only when the command did not 
 			if err != nil {
 				return nil, err
 			}
+			env.WarnSettings(a.stderr)
 			slot, err := env.TakeSlot(c.Context(), "slot "+filepath.Base(args[0]), limit, a.alone, a.stderr)
 			if err != nil {
 				return nil, err

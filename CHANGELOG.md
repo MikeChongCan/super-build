@@ -4,6 +4,10 @@ All important changes are in this file. The format is [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+### Changed
+
+- Unknown keys in `~/.config/super-build/config.toml` no longer stop a build. Known keys still apply, build commands (`xcode`, `spm`, `slot`) print a warning to stderr and include it in `hints`, and `super-build doctor` marks `user_config` as `warn`. Invalid TOML, wrong types, invalid values, and unknown keys in `.super-build.toml` stay errors.
+
 ## [0.7.0] - 2026-12-26
 
 ### Added
