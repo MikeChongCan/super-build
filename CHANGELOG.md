@@ -4,6 +4,12 @@ All important changes are in this file. The format is [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-26
+
+### Fixed
+
+- A stopped or timed-out run also ends the processes that the build started outside its own process group. `swift test` does this with the test process, so it went on after a stopped `spm test` and used the processor.
+
 ## [0.6.0] - 2026-12-26
 
 ### Added

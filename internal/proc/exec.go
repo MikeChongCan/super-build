@@ -234,14 +234,20 @@ func processGroupGone(pgid int) bool {
 	return errors.Is(unix.Kill(-pgid, 0), unix.ESRCH)
 }
 
-func waitForProcessGroupGone(pgid int) {
+func waitForProcessGroupGone(pgid int, outside *strays) {
 	waitForProcessGroupGoneWith(
 		pgid,
 		groupPollInterval,
 		sigkillReissueWait,
 		sigkillWaitLogInterval,
-		processGroupGone,
-		func(g int) error { return unix.Kill(-g, unix.SIGKILL) },
+		func(g int) bool {
+			outside.look()
+			return processGroupGone(g) && len(outside.known) == 0
+		},
+		func(g int) error {
+			outside.kill()
+			return unix.Kill(-g, unix.SIGKILL)
+		},
 		os.Stderr,
 	)
 }
@@ -280,8 +286,16 @@ func waitForProcessGroupGoneWith(
 
 // terminateGroupAndWait sends SIGTERM to -pgid, waits until both the direct
 // child is reaped and kill(-pgid, 0) == ESRCH, escalates to SIGKILL after
-// grace, and waits until the entire group is gone before returning.
+// grace, and waits until the entire group is gone before returning. The
+// processes that the group started outside of it (see strays) get the same.
 func terminateGroupAndWait(pgid int, grace time.Duration, waitCh <-chan error) error {
+	outside := &strays{group: pgid}
+	stopNew := func() {
+		for _, pid := range outside.look() {
+			_ = unix.Kill(pid, unix.SIGTERM)
+		}
+	}
+	stopNew()
 	_ = unix.Kill(-pgid, unix.SIGTERM)
 	deadline := time.Now().Add(grace)
 	var waitErr error
@@ -300,7 +314,8 @@ func terminateGroupAndWait(pgid int, grace time.Duration, waitCh <-chan error) e
 
 	for {
 		reapIfReady()
-		if reaped && processGroupGone(pgid) {
+		stopNew()
+		if reaped && processGroupGone(pgid) && len(outside.known) == 0 {
 			return waitErr
 		}
 		rem := time.Until(deadline)
@@ -324,12 +339,13 @@ func terminateGroupAndWait(pgid int, grace time.Duration, waitCh <-chan error) e
 		}
 	}
 
+	outside.kill()
 	_ = unix.Kill(-pgid, unix.SIGKILL)
 	if !reaped {
 		waitErr = <-waitCh
 		reaped = true
 	}
-	waitForProcessGroupGone(pgid)
+	waitForProcessGroupGone(pgid, outside)
 	return waitErr
 }
 
