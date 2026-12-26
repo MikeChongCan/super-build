@@ -222,3 +222,38 @@ func TestSwiftTestingLines(t *testing.T) {
 		})
 	}
 }
+
+func TestUnfinishedTestRuns(t *testing.T) {
+	const (
+		swiftStart, swiftEnd = "◇ Test run started.\n", "✔ Test run with 3 tests in 1 suite passed after 0.1 seconds.\n"
+		xcStart, xcEnd       = "Test Suite 'All tests' started at 2026-12-25 18:02:28.575.\n", "Test Suite 'All tests' passed at 2026-12-25 18:02:28.577.\n"
+	)
+	for name, tc := range map[string]struct {
+		log  string
+		want int
+	}{
+		"both ended":             {xcStart + xcEnd + swiftStart + swiftEnd, 0},
+		"no tests":               {"Build complete!\n", 0},
+		"swift testing":          {xcStart + xcEnd + swiftStart, 1},
+		"xctest":                 {xcStart + "Test Suite 'A' started at 2026-12-25 18:02:28.575.\n", 1},
+		"xctest, then the other": {xcStart + swiftStart + swiftEnd, 1},
+		"known issues":           {swiftStart + "━ Test run with 1 test in 0 suites passed after 0.1 seconds with 1 known issue.\n", 0},
+		"text before the end":    {swiftStart + "50 %" + swiftEnd, 0},
+		"selected, failed":       {strings.ReplaceAll(xcStart+strings.Replace(xcEnd, "passed", "failed", 1), "All", "Selected"), 0},
+	} {
+		p := New(Options{})
+		if err := p.ParseReader(strings.NewReader(tc.log)); err != nil || p.Unfinished() != tc.want {
+			t.Errorf("%s: %d, %v", name, p.Unfinished(), err)
+		}
+	}
+	for _, log := range []string{"real_swift_testing_inputs.log", "real_test_file_path.log", "swift_testing_failure.log"} {
+		data, err := os.ReadFile(filepath.Join("testdata", log))
+		if err != nil {
+			t.Fatal(err)
+		}
+		p := New(Options{})
+		if err := p.ParseReader(bytes.NewReader(data)); err != nil || p.Unfinished() != 0 {
+			t.Errorf("%s: %d, %v", log, p.Unfinished(), err)
+		}
+	}
+}

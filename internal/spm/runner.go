@@ -205,6 +205,10 @@ func execute(ctx context.Context, env *xcode.Env, req RunRequest, progress io.Wr
 			Steps("Fix the problems in `errors`", openLog)
 	case logErr != nil:
 		return model.Errorf(model.CodeLogWriteFailed, "write the raw log: %v", logErr)
+	case req.Action == "test" && parser.Unfinished() > 0:
+		// swift test takes the exit code of the test process. It is 0 when a test calls exit(0).
+		return model.Errorf(model.CodeTestFailed, "the test process ended before all tests ran, with exit code 0: %d tests reported a result", res.Summary.TestsTotal).
+			Steps("Find the test that ends the process, for example with exit(0): it is one of those that started and have no result", openLog)
 	}
 	return nil
 }
