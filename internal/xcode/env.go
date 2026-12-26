@@ -34,9 +34,20 @@ type Env struct {
 func (env *Env) TakeSlot(ctx context.Context, command string, limit time.Duration, progress io.Writer) (*slots.Slot, error) {
 	s := env.Settings
 	return slots.Acquire(ctx, slots.Options{
-		Dir: s.SlotsDir, Max: s.MaxBuilds, CI: s.CI, Inherited: s.SlotOwner, WaitLimit: limit, Self: env.Self,
+		Dir: s.SlotsDir, Max: s.MaxBuilds, CurrentMax: currentMax(s.MaxBuilds), CI: s.CI, Inherited: s.SlotOwner, WaitLimit: limit, Self: env.Self,
 		Say: func(format string, args ...any) { fmt.Fprintf(progress, "super-build: "+format+"\n", args...) },
 	}, command, env.RepoRoot)
+}
+
+// currentMax reads the limit for parallel builds from the user config again. A file that somebody is
+// just editing can be invalid: then the last good value counts.
+func currentMax(last int) func() int {
+	return func() int {
+		if s, err := config.LoadSettings(os.Getenv); err == nil {
+			last = s.MaxBuilds
+		}
+		return last
+	}
 }
 
 // LoadMachine reads only the machine settings. Commands that work outside a repository use it.

@@ -67,7 +67,10 @@ var reportInterval = 20 * time.Second
 type Options struct {
 	Dir string
 	Max int // builds at the same time; 0: no limit
-	CI  bool
+	// CurrentMax reads the limit again while the build waits. Without it, a build that joined the line
+	// before the owner raised the limit holds up everyone behind it. Nil: Max stays.
+	CurrentMax func() int
+	CI         bool
 	// Inherited is the project of the super-build command that started this one, or empty.
 	Inherited string
 	// WaitLimit is the longest time in the line. 0: no limit.
@@ -207,6 +210,11 @@ func Acquire(ctx context.Context, o Options, command, project string) (*Slot, er
 	defer l.leave()
 	var reported time.Time
 	for {
+		if l.CurrentMax != nil && l.ticket != nil {
+			if l.Max = l.CurrentMax(); l.Max == 0 {
+				return nil, nil
+			}
+		}
 		slot, err := l.try(ctx)
 		waited := time.Since(start)
 		switch {

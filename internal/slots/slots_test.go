@@ -253,6 +253,34 @@ func TestLimitOfTwo(t *testing.T) {
 }
 
 // The slot belongs to the build and not to super-build, and not to the helpers of the build.
+// The owner changes max_parallel while builds wait.
+func TestLimitChanges(t *testing.T) {
+	m := newMac(t)
+	m.vars = slices.DeleteFunc(m.vars, func(v string) bool { return strings.HasPrefix(v, "SUPER_BUILD_MAX_PARALLEL=") })
+	home := filepath.Join(m.tmp, "home")
+	m.vars = append(m.vars, "HOME="+home, "XDG_CONFIG_HOME=")
+	limit := func(text string) { write(t, filepath.Join(home, ".config", "super-build", "config.toml"), text) }
+	limit("[builds]\nmax_parallel = 1\n")
+	m.start("a").builds()
+	b, c, d := m.start("b"), m.start("c"), m.start("d")
+	for _, w := range []*build{b, c, d} {
+		w.waits()
+	}
+	limit("[builds\n") // somebody is editing the file
+	time.Sleep(3 * pollInterval)
+	if order, _ := os.ReadFile(filepath.Join(m.tmp, "order")); string(order) != "a\n" {
+		t.Errorf("a build started with an invalid config: %q", order)
+	}
+	limit("[builds]\nmax_parallel = 2\n")
+	m.until("two builds run", func() bool { s := m.status(); return len(s.Running) == 2 && len(s.Waiting) == 2 })
+	limit("[builds]\nmax_parallel = 0\n")
+	for _, w := range []*build{b, c, d} {
+		w.builds()
+		m.let(w.name)
+		w.succeeds()
+	}
+}
+
 func TestKilledHolder(t *testing.T) {
 	m := newMac(t)
 	write(t, m.path("a", "before"), "sleep 60 & echo $! > helper\n") // it has all open files of the build
