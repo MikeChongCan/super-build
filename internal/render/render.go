@@ -129,7 +129,7 @@ func build(p *printer, r *model.Result) {
 		p.line("host tools: %s (%s)", h.State, h.Reason)
 	}
 	if r.Paths != nil {
-		for _, f := range [][2]string{{"app", r.Paths.AppPath}, {"products", r.Paths.ProductsDir}, {"log", r.Paths.RawLogPath}} {
+		for _, f := range [][2]string{{"app", r.Paths.AppPath}, {"products", r.Paths.ProductsDir}, {"scratch", r.Paths.ScratchPath}, {"log", r.Paths.RawLogPath}} {
 			if f[1] != "" {
 				p.line("%s: %s", f[0], f[1])
 			}

@@ -4,6 +4,12 @@ All important changes are in this file. The format is [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-26
+
+### Added
+
+- `[spm] build_dir` in the user config (`"package"` or `"cache"`) and `SUPER_BUILD_SPM_BUILD_DIR`. The default `"package"` uses `<package>/.build`. `"cache"` puts SwiftPM scratch folders into the managed cache, where cleanup and locking cover them, and reports the path in `paths.scratch_path`. Existing `.build` folders are never deleted; super-build prints a note on stderr. Scripts that read `.build` directly need `"package"` or `paths.scratch_path`.
+
 ## [0.6.1] - 2026-12-26
 
 ### Fixed

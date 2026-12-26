@@ -14,11 +14,21 @@ import (
 	"github.com/MikeChongCan/super-build/internal/paths"
 )
 
+const (
+	SPMBuildDirPackage = "package"
+	SPMBuildDirCache   = "cache"
+)
+
 // User is ~/.config/super-build/config.toml. It holds what only the owner of the Mac may decide.
 type User struct {
 	Cache  UserCache  `toml:"cache" json:"cache,omitzero"`
 	Trust  UserTrust  `toml:"trust" json:"trust,omitzero"`
 	Builds UserBuilds `toml:"builds" json:"builds,omitzero"`
+	SPM    UserSPM    `toml:"spm" json:"spm,omitzero"`
+}
+
+type UserSPM struct {
+	BuildDir *string `toml:"build_dir" json:"build_dir,omitempty" jsonschema:"Where SwiftPM writes build files: package (default, <package>/.build) or cache (managed cache folder)"`
 }
 
 type UserBuilds struct {
@@ -64,6 +74,7 @@ type Settings struct {
 	Limits               Limits
 	SkipMacroValidation  bool
 	SkipPluginValidation bool
+	SPMBuildDir          string // package or cache
 
 	MaxBuilds int    // builds at the same time; 0: no limit
 	SlotsDir  string // the same for all cache folders, because the limit is for the whole Mac
@@ -109,6 +120,15 @@ func setBool(field func(*Settings) *bool) func(*Settings, string) error {
 	}
 }
 
+func parseSPMBuildDir(v string) (string, error) {
+	switch v {
+	case SPMBuildDirPackage, SPMBuildDirCache:
+		return v, nil
+	default:
+		return "", fmt.Errorf("%q is not %s or %s", v, SPMBuildDirPackage, SPMBuildDirCache)
+	}
+}
+
 func envVar(name, description string, apply func(*Settings, string) error) EnvInfo {
 	return EnvInfo{Name: name, Description: description, apply: apply}
 }
@@ -140,6 +160,14 @@ var EnvInfos = []EnvInfo{
 	envVar("SUPER_BUILD_MAX_IDLE_DAYS", "Overrides [cache] max_idle_days", setInt(func(s *Settings) *int { return &s.Limits.MaxIdleDays })),
 	envVar("SUPER_BUILD_SKIP_MACRO_VALIDATION", "Overrides [trust] skip_macro_validation", setBool(func(s *Settings) *bool { return &s.SkipMacroValidation })),
 	envVar("SUPER_BUILD_SKIP_PLUGIN_VALIDATION", "Overrides [trust] skip_plugin_validation", setBool(func(s *Settings) *bool { return &s.SkipPluginValidation })),
+	envVar("SUPER_BUILD_SPM_BUILD_DIR", "Overrides [spm] build_dir: package or cache", func(s *Settings, v string) error {
+		mode, err := parseSPMBuildDir(v)
+		if err != nil {
+			return err
+		}
+		s.SPMBuildDir = mode
+		return nil
+	}),
 	envVar("SUPER_BUILD_MAX_PARALLEL", "Overrides [builds] max_parallel", setInt(func(s *Settings) *int { return &s.MaxBuilds })),
 	pathVar("SUPER_BUILD_SLOTS_DIR", "Folder for the build slots. Only builds with the same folder share a limit. Default ~/Library/Application Support/super-build/slots", func(s *Settings) *string { return &s.SlotsDir }),
 	envVar("SUPER_BUILD_SLOT", "super-build sets it for its child processes, so that a build inside a build does not wait for itself. Do not set it", func(s *Settings, v string) error { s.SlotOwner = v; return nil }),
@@ -188,6 +216,7 @@ func LoadSettings(getenv func(string) string) (Settings, error) {
 	s := Settings{
 		CacheRoot:      filepath.Join(getenv("HOME"), "Library", "Caches", "super-build"),
 		Limits:         Limits{CASLimitGB: 60, CASMaxGB: 100, HostToolsMaxGB: 10, MaxTotalGB: 200, MinFreeGB: 40, MaxIdleDays: 14},
+		SPMBuildDir:    SPMBuildDirPackage,
 		XcodeSearchDir: "/Applications",
 		Configuration:  "Debug",
 		AutoClean:      getenv("CI") != "true",
@@ -234,6 +263,13 @@ func LoadSettings(getenv func(string) string) (Settings, error) {
 	}
 	if u.Trust.SkipPluginValidation != nil {
 		s.SkipPluginValidation = *u.Trust.SkipPluginValidation
+	}
+	if u.SPM.BuildDir != nil {
+		mode, err := parseSPMBuildDir(*u.SPM.BuildDir)
+		if err != nil {
+			return s, model.Errorf(model.CodeConfig, "%s: [spm] build_dir: %v", path, err).Steps("Edit " + path)
+		}
+		s.SPMBuildDir = mode
 	}
 
 	for _, e := range EnvInfos {

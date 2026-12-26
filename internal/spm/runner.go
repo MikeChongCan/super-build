@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/MikeChongCan/super-build/internal/cache"
+	"github.com/MikeChongCan/super-build/internal/config"
 	"github.com/MikeChongCan/super-build/internal/logparse"
 	"github.com/MikeChongCan/super-build/internal/model"
 	"github.com/MikeChongCan/super-build/internal/paths"
@@ -121,17 +122,50 @@ func execute(ctx context.Context, env *xcode.Env, req RunRequest, progress io.Wr
 		return err
 	}
 	name := filepath.Base(dir)
-	argv := append([]string{"xcrun", "swift", req.Action}, arguments(req)...)
+	unit := xcode.LogUnit("spm", dir)
+
+	useCache := env.Settings.SPMBuildDir == config.SPMBuildDirCache && !hasPathFlag(req.ExtraArgs)
+	if useCache && env.Settings.DerivedData != "" {
+		useCache = false
+		fmt.Fprintf(progress, "super-build: note: SUPER_BUILD_DERIVED_DATA is set, so SwiftPM keeps using %s\n", filepath.Join(dir, ".build"))
+	}
+	var scratchPath string
+	if useCache {
+		// SwiftPM can delete everything inside its scratch folder, so keep it below the unit marker.
+		scratchPath = filepath.Join(env.Store.Path(cache.DerivedData, unit), "build")
+		oldBuild := filepath.Join(dir, ".build")
+		if _, err := os.Lstat(oldBuild); err == nil {
+			fmt.Fprintf(progress, "super-build: note: %s is no longer used by super-build; delete it if nothing else needs it\n", oldBuild)
+		}
+	}
+
+	argv := append([]string{"xcrun", "swift", req.Action}, arguments(req, scratchPath)...)
 	timeout := req.Timeout
 	if timeout == 0 && req.Action == "test" {
 		timeout = env.Project.SPM.Timeout(name)
 	}
 	res.Target = &model.TargetInfo{Package: name, Platform: "macos", XcodeVersion: sel.Version, DeveloperDir: sel.DeveloperDir}
-	res.Paths = &model.PathsInfo{RepoRoot: env.RepoRoot}
+	res.Paths = &model.PathsInfo{RepoRoot: env.RepoRoot, ScratchPath: scratchPath}
 	if req.DryRun {
-		res.OK = true
 		res.DryRun = &model.DryRunInfo{Command: argv}
+		if useCache && cleansNow(env) {
+			plan, err := env.Store.Prune(cache.PruneOptions{Limits: env.Settings.Limits, DryRun: true})
+			if err != nil {
+				return err
+			}
+			res.DryRun.PrunePlan = plan
+		}
+		res.OK = true
 		return nil
+	}
+
+	// Before the slot: a second build of this package fails now, and not after a long time in line.
+	if useCache {
+		ddLock, err := env.Store.Lock(cache.DerivedData, unit, env.Settings.LockWait)
+		if err != nil {
+			return err
+		}
+		defer ddLock.Release()
 	}
 
 	// Two complete test runs at the same time make tests with time limits fail.
@@ -156,15 +190,32 @@ func execute(ctx context.Context, env *xcode.Env, req RunRequest, progress io.Wr
 	ctx, cancel := xcode.WithTimeLimit(ctx, "swift "+req.Action, timeout)
 	defer cancel()
 
-	logs := xcode.LogUnit("spm", dir)
-	lock, err := env.Store.LockShared(cache.Logs, logs, 5*time.Second)
+	if useCache {
+		// After the build, so that both do not use the disk at the same time.
+		defer cleanLater(env, progress)
+		if cleansNow(env) {
+			rep, err := env.Store.Prune(cache.PruneOptions{Limits: env.Settings.Limits})
+			if err != nil {
+				return err
+			}
+			if n := len(rep.Actions) + rep.ActionsOmitted; n > 0 {
+				fmt.Fprintf(progress, "super-build: cleaned %d old cache items, %d MB\n", n, rep.FreedBytes>>20)
+			}
+			res.Hints = append(res.Hints, rep.Warnings...)
+		}
+		if _, err := env.Store.Ensure(cache.DerivedData, unit, env.RepoRoot); err != nil {
+			return err
+		}
+	}
+
+	lock, err := env.Store.LockShared(cache.Logs, unit, max(env.Settings.LockWait, 5*time.Second))
 	if err != nil {
 		return err
 	}
 	defer lock.Release()
 	logPath := req.LogPath
 	if logPath == "" {
-		logPath, err = env.Store.NewLog(logs, dir, name+"-"+req.Action, start)
+		logPath, err = env.Store.NewLog(unit, dir, name+"-"+req.Action, start)
 	} else {
 		logPath, err = filepath.Abs(logPath)
 	}
@@ -214,8 +265,11 @@ func execute(ctx context.Context, env *xcode.Env, req RunRequest, progress io.Wr
 	return nil
 }
 
-func arguments(req RunRequest) []string {
+func arguments(req RunRequest, scratchPath string) []string {
 	var out []string
+	if scratchPath != "" {
+		out = append(out, "--scratch-path", scratchPath)
+	}
 	for _, f := range [][2]string{
 		{"--target", req.Target}, {"--filter", req.Filter}, {"--skip", req.Skip},
 		{"--triple", req.Triple}, {"--build-system", req.BuildSystem},
@@ -228,6 +282,28 @@ func arguments(req RunRequest) []string {
 		out = append(out, "--jobs", strconv.Itoa(req.Jobs))
 	}
 	return append(out, req.ExtraArgs...)
+}
+
+func hasPathFlag(args []string) bool {
+	for _, flag := range []string{"--scratch-path", "--build-path", "--package-path"} {
+		if contains(args, flag) {
+			return true
+		}
+	}
+	return false
+}
+
+func cleansNow(env *xcode.Env) bool {
+	return env.Settings.AutoClean && env.Store.LowDisk(env.Settings.Limits)
+}
+
+func cleanLater(env *xcode.Env, progress io.Writer) {
+	if !env.Settings.AutoClean || env.Self == "" || !env.Store.PruneDue(time.Now()) {
+		return
+	}
+	if err := proc.StartDetached(config.AbsoluteEnv(os.Environ()), env.Self, "cache", "clean", "--if-due"); err != nil {
+		fmt.Fprintf(progress, "super-build: the cleanup did not start: %v\n", err)
+	}
 }
 
 func contains(args []string, flag string) bool {

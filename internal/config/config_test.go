@@ -76,6 +76,7 @@ func TestProjectRejects(t *testing.T) {
 	for name, tc := range map[string]struct{ text, message string }{
 		"trust":            {"version = 1\n[trust]\nskip_macro_validation = true", "[trust] is not allowed"},
 		"cache":            {"version = 1\n[cache]\nmin_free_gb = 0", "[cache] is not allowed"},
+		"spm build_dir":    {"version = 1\n[spm]\nbuild_dir = 'cache'", "[spm] build_dir is not allowed"},
 		"unknown key":      {"version = 1\nschema = 'x'", "unknown key: schema"},
 		"unknown sub key":  {"version = 1\n[schemes.A]\ntrust = true", "unknown key: schemes.A.trust"},
 		"no version":       {"default_scheme = 'A'", "version must be 1"},
@@ -170,6 +171,47 @@ func TestSettingsReject(t *testing.T) {
 		_, err := LoadSettings(environment(t, "", map[string]string{name: value}))
 		wantCode(t, err, model.CodeUsage, name)
 	}
+}
+
+func TestSPMBuildDir(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		user string
+		vars map[string]string
+		want string
+	}{
+		{"default", "", nil, SPMBuildDirPackage},
+		{"user package", "[spm]\nbuild_dir = \"package\"", nil, SPMBuildDirPackage},
+		{"user cache", "[spm]\nbuild_dir = \"cache\"", nil, SPMBuildDirCache},
+		{"env cache overrides file package", "[spm]\nbuild_dir = \"package\"", map[string]string{"SUPER_BUILD_SPM_BUILD_DIR": "cache"}, SPMBuildDirCache},
+		{"env package overrides file cache", "[spm]\nbuild_dir = \"cache\"", map[string]string{"SUPER_BUILD_SPM_BUILD_DIR": "package"}, SPMBuildDirPackage},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, err := LoadSettings(environment(t, tc.user, tc.vars))
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if s.SPMBuildDir != tc.want {
+				t.Errorf("SPMBuildDir = %q, want %q", s.SPMBuildDir, tc.want)
+			}
+		})
+	}
+	for _, tc := range []struct {
+		name string
+		user string
+	}{
+		{"user other", "[spm]\nbuild_dir = \"other\""},
+		{"user empty", "[spm]\nbuild_dir = \"\""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := LoadSettings(environment(t, tc.user, nil))
+			wantCode(t, err, model.CodeConfig, "config.toml")
+		})
+	}
+	t.Run("env other", func(t *testing.T) {
+		_, err := LoadSettings(environment(t, "", map[string]string{"SUPER_BUILD_SPM_BUILD_DIR": "other"}))
+		wantCode(t, err, model.CodeUsage, "SUPER_BUILD_SPM_BUILD_DIR")
+	})
 }
 
 func TestUserFileUsesXDG(t *testing.T) {
