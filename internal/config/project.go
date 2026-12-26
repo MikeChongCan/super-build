@@ -112,6 +112,10 @@ func LoadProject(repoRoot string) (*Project, error) {
 			return nil, model.Errorf(model.CodeConfig, "%s: [%s] is not allowed in a project config, because the project must not change security or disk limits of your Mac", path, key[0]).
 				Steps(fmt.Sprintf("Move [%s] from %s to %s", key[0], path, UserFile(os.Getenv)))
 		}
+		if len(key) >= 2 && key[0] == "spm" && key[1] == "build_dir" {
+			return nil, model.Errorf(model.CodeConfig, "%s: [spm] build_dir is not allowed in a project config, because the project must not change where this Mac stores caches", path).
+				Steps(fmt.Sprintf("Move [spm] build_dir from %s to %s", path, UserFile(os.Getenv)))
+		}
 	}
 	if err := unknownKeys(path, undecoded); err != nil {
 		return nil, err

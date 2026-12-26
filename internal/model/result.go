@@ -116,6 +116,7 @@ type PathsInfo struct {
 	CASPath       string `json:"cas_path,omitempty"`
 	ProductsDir   string `json:"products_dir,omitempty"`
 	AppPath       string `json:"app_path,omitempty"`
+	ScratchPath   string `json:"scratch_path,omitempty" jsonschema:"SwiftPM scratch folder when [spm] build_dir is cache"`
 	RawLogPath    string `json:"raw_log_path,omitempty"`
 	LLDBSourceMap string `json:"lldb_source_map,omitempty"`
 }

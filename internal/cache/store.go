@@ -369,10 +369,10 @@ func (s *Store) inspect(k Kind, name string) (unit, error) {
 	return u, nil
 }
 
-// Platform discovery also gives xcodebuild a DerivedData folder.
+// Platform discovery and SwiftPM builds also place units in the DerivedData root.
 func xcodeDataName(name string) bool {
 	name = strings.ToLower(name)
-	return strings.HasPrefix(name, "wt-") || strings.HasPrefix(name, "probe-")
+	return strings.HasPrefix(name, "wt-") || strings.HasPrefix(name, "probe-") || strings.HasPrefix(name, "spm-")
 }
 
 // list returns all folders of one kind, sorted by name.
