@@ -96,16 +96,16 @@ agent 能用命令行时，请用命令行。不能用命令行的 agent 可以�
 一个构建就会为每个核心启动一个编译器。很多 agent 和 CI 任务同时构建时，每个构建都会变慢，测试也会只因为超时而失败。所以 super-build 对同一个用户同时只运行少数几个构建，其他的排队等待。
 
 - **哪些算构建：** `xcode build`、`test`、`build-for-testing`、`test-without-building`、`xcode run`（到 app 启动为止）、`spm build` 和 `spm test`。不通过 super-build 的构建不计入。
-- **其他构建：** `super-build slot -- ./build.sh` 先等到名额，再在名额里运行任意命令。这个命令会取代 super-build 进程，所以输出和退出码都是它自己的。命令结束时释放名额。脚本里的 `super-build` 命令使用同一个名额。
+- **其他构建：** `super-build slot -- ./build.sh` 先等到名额，再在名额里运行任意命令。没有时间限制时，命令会取代 super-build 进程。设置时间限制时，例如 `super-build slot --timeout 10m -- ./build.sh`，super-build 会转发输入、输出和信号，并返回命令自己的退出码。超时后，它会停止命令及其子进程，在标准错误中报告 `timeout`，并以退出码 124 结束。命令结束时释放名额。脚本里的 `super-build` 命令使用同一个名额。
 - **数量：** 每 8 个核心、每 16 GB 内存各算一个，取两者中较小的，至少 1 个。18 核、128 GB 的 Mac 运行 2 个。这是保守的估计，不是实测结果。可以用用户配置里的 `max_parallel` 或环境变量 `SUPER_BUILD_MAX_PARALLEL` 修改，`0` 表示不限制。
 - **顺序：** 先到先得。CI 任务（设置了 `CI`、`GITLAB_CI` 或 `GITHUB_ACTIONS`）排在比它早到不超过 60 分钟的其他构建前面，但不会超过更早的构建，所以不断到来的 CI 任务不会让一个构建永远等下去。
-- **对时间敏感的测试：** 加上 `--alone`，例如 `super-build spm test --alone`。它照常排队，等到没有其他构建在运行时才开始，在它结束之前也不会有其他构建开始。等待期间名额会空着，所以只给真正需要的测试使用。
+- **对时间敏感的测试：** 加上 `--alone`，例如 `super-build spm test --alone`。它照常排队，等到没有其他构建在运行时才开始，在它结束之前也不会有其他构建开始。请只给真正需要的测试使用。对 `slot`、`spm` 和 `xcode`，`--alone` 默认限时 30 分钟，即使项目另设了测试时限也一样。可用 `--timeout 45m` 修改时限，不能设为 0。
 - **等待时会说明：** 立刻在 stderr 输出一行，之后每 20 秒一行：排在第几位、等了多久、正在运行哪些构建。结果里的 `timing.waited_ms` 是排队时间。`super-build doctor` 显示所有正在运行和等待的构建。
 - **时间限制：** `--timeout` 从拿到名额时开始计算。`--wait-timeout 30m` 限制排队时间，超过后以错误 `slot_timeout` 和退出码 75 结束。
 - **构建被杀死时：** 名额是 `xcodebuild` 或 `swift` 进程持有的内核锁，进程结束就自动释放，不需要清理。如果只有 super-build 被杀死，名额会一直占用到构建结束。比构建活得更久的辅助进程不会占用名额。
 - **构建里的构建**（例如在脚本阶段里）使用外层构建的名额。
 
-锁文件在 `~/Library/Application Support/super-build/slots`，与缓存目录的设置无关。`SUPER_BUILD_SLOTS_DIR` 可以指定其他文件夹，只有使用同一个文件夹的构建才共用一个上限。文件夹不能用时，super-build 会给出警告，然后不受限制地构建。
+锁文件在 `~/Library/Application Support/super-build/slots`，与缓存目录的设置无关。`SUPER_BUILD_SLOTS_DIR` 可以指定其他文件夹，只有使用同一个文件夹的构建才共用一个上限。文件夹不能用时，super-build 会给出警告，然后不受限制地构建。例外是限时的 `slot` 命令，启用并发限制时，它必须拿到名额才能运行。
 
 ## 限制
 

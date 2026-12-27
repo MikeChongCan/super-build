@@ -4,6 +4,11 @@ All important changes are in this file. The format is [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+### Changed
+
+- `--alone` now limits `slot`, `spm` and `xcode` runs to 30 minutes by default. Use a positive `--timeout` to change it. Waiting for a slot does not count.
+- `slot --timeout 10m -- COMMAND` now runs the command with a time limit. On timeout it stops the command and its children and exits with 124.
+
 ## [0.7.1] - 2026-12-26
 
 ### Changed
