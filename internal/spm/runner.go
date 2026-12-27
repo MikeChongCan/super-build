@@ -17,6 +17,7 @@ import (
 	"github.com/MikeChongCan/super-build/internal/model"
 	"github.com/MikeChongCan/super-build/internal/paths"
 	"github.com/MikeChongCan/super-build/internal/proc"
+	"github.com/MikeChongCan/super-build/internal/slots"
 	"github.com/MikeChongCan/super-build/internal/xcode"
 )
 
@@ -145,6 +146,9 @@ func execute(ctx context.Context, env *xcode.Env, req RunRequest, progress io.Wr
 	timeout := req.Timeout
 	if timeout == 0 && req.Action == "test" {
 		timeout = env.Project.SPM.Timeout(name)
+	}
+	if req.Alone && req.Timeout == 0 {
+		timeout = slots.AloneTimeout(timeout, progress)
 	}
 	res.Target = &model.TargetInfo{Package: name, Platform: "macos", XcodeVersion: sel.Version, DeveloperDir: sel.DeveloperDir}
 	res.Paths = &model.PathsInfo{RepoRoot: env.RepoRoot, ScratchPath: scratchPath}

@@ -73,7 +73,7 @@ type spmInput struct {
 	Jobs           int      `json:"jobs,omitempty" jsonschema:"Number of parallel build jobs. Default: decided by swift"`
 	DryRun         bool     `json:"dry_run,omitempty" jsonschema:"Return the swift command and run nothing"`
 	ExtraArgs      []string `json:"extra_args,omitempty" jsonschema:"More arguments for swift"`
-	TimeoutSec     int      `json:"timeout_sec,omitempty" jsonschema:"Stop after this many seconds. The time in the line for a build slot does not count. Default: 30 minutes when alone, otherwise from the config or unlimited"`
+	TimeoutSec     int      `json:"timeout_sec,omitempty" jsonschema:"Stop after this many seconds. The time in the line for a build slot does not count. Tests default to the project limit. Otherwise 30 minutes when alone, unlimited when shared"`
 	WaitTimeoutSec int      `json:"wait_timeout_sec,omitempty" jsonschema:"Give up when no build slot is free after this many seconds. Default: no limit"`
 	Alone          bool     `json:"alone,omitempty" jsonschema:"Wait until no other build runs, and let no other build start until this one ends. For tests with time limits"`
 }

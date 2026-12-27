@@ -68,6 +68,17 @@ const (
 // reportInterval is how often a waiting build says so. Callers take a long silence for a hang.
 var reportInterval = 20 * time.Second
 
+var DefaultAloneTimeout = 30 * time.Minute
+
+// AloneTimeout gives an exclusive run a limit when the user omitted --timeout.
+func AloneTimeout(projectLimit time.Duration, progress io.Writer) time.Duration {
+	if projectLimit == 0 {
+		projectLimit = DefaultAloneTimeout
+	}
+	fmt.Fprintf(progress, "super-build: --alone limits this run to %s. Use --timeout to change it.\n", projectLimit)
+	return projectLimit
+}
+
 // Options are the limit and the place of the line.
 type Options struct {
 	Dir string

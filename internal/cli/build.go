@@ -18,6 +18,7 @@ import (
 	"github.com/MikeChongCan/super-build/internal/device"
 	"github.com/MikeChongCan/super-build/internal/model"
 	"github.com/MikeChongCan/super-build/internal/proc"
+	"github.com/MikeChongCan/super-build/internal/slots"
 	"github.com/MikeChongCan/super-build/internal/spm"
 	"github.com/MikeChongCan/super-build/internal/xcode"
 )
@@ -144,7 +145,7 @@ func (a *app) spmCmd() *cobra.Command {
 			Use: action + " [-- swift arguments]", Short: "Run swift " + action + " for one package", Args: onlyAfterDash,
 			RunE: a.work("spm_"+action, func(c *cobra.Command, args []string) (*model.Result, error) {
 				var err error
-				if req.Timeout, err = a.runTimeout(c); err != nil {
+				if req.Timeout, err = a.timeoutFlag(c); err != nil {
 					return nil, err
 				}
 				if req.WaitTimeout, err = a.duration("--wait-timeout", a.waitTimeout); err != nil {
@@ -178,15 +179,17 @@ func (a *app) spmCmd() *cobra.Command {
 	return cmd
 }
 
-var defaultAloneTimeout = 30 * time.Minute
-
 func (a *app) runTimeout(c *cobra.Command) (time.Duration, error) {
-	if a.alone && !c.Flags().Changed("timeout") {
-		fmt.Fprintf(a.stderr, "super-build: --alone limits this run to %s. Use --timeout to change it.\n", defaultAloneTimeout)
-		return defaultAloneTimeout, nil
-	}
-	d, err := a.duration("--timeout", a.timeout)
+	d, err := a.timeoutFlag(c)
 	if err == nil && a.alone && d == 0 {
+		return slots.AloneTimeout(0, a.stderr), nil
+	}
+	return d, err
+}
+
+func (a *app) timeoutFlag(c *cobra.Command) (time.Duration, error) {
+	d, err := a.duration("--timeout", a.timeout)
+	if err == nil && a.alone && d == 0 && c.Flags().Changed("timeout") {
 		return 0, model.Errorf(model.CodeUsage, "--alone requires a positive --timeout").
 			Steps("Omit --timeout for the default limit or use --timeout 45m")
 	}

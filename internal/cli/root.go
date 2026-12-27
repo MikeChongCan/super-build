@@ -83,7 +83,7 @@ Agents: run "super-build skill" for the workflow and "super-build schema" for al
 	f.StringVar(&a.repo, "repo", "", "folder in the git worktree to use (default: current folder)")
 	f.StringVar(&a.timeout, "timeout", "", "stop the command after this time (e.g. 20m, 120s or 120), excluding the wait for a slot")
 	f.StringVar(&a.waitTimeout, "wait-timeout", "", "give up when no build slot is free after this time (default: no limit)")
-	f.BoolVar(&a.alone, "alone", false, "run with no other builds for up to 30m by default (change with a positive --timeout)")
+	f.BoolVar(&a.alone, "alone", false, "run with no other builds (positive --timeout, then the project limit for spm test, otherwise 30m)")
 	root.PersistentPreRunE = func(*cobra.Command, []string) error {
 		if a.format != "" && a.format != "text" && a.format != "json" {
 			return fmt.Errorf("--format %q is not text or json", a.format)

@@ -60,7 +60,7 @@ type Scheme struct {
 
 type SPM struct {
 	PackagesDir    string            `toml:"packages_dir" json:"packages_dir,omitempty" jsonschema:"Folder with SwiftPM packages, relative to the repository root"`
-	DefaultTimeout string            `toml:"default_timeout" json:"default_timeout,omitempty" jsonschema:"Limit of spm test, for example 880s. Default: no limit"`
+	DefaultTimeout string            `toml:"default_timeout" json:"default_timeout,omitempty" jsonschema:"Limit of spm test, for example 880s. Default: 30 minutes when alone, otherwise no limit"`
 	Timeouts       map[string]string `toml:"timeouts" json:"timeouts,omitempty" jsonschema:"Limit of spm test per package name"`
 }
 

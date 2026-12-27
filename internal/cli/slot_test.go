@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"github.com/MikeChongCan/super-build/internal/model"
+	"github.com/MikeChongCan/super-build/internal/slots"
 )
 
 func TestAloneDefaultTimeout(t *testing.T) {
@@ -22,12 +24,12 @@ func TestAloneDefaultTimeout(t *testing.T) {
 	t.Setenv("SUPER_BUILD_SLOTS_DIR", filepath.Join(t.TempDir(), "slots"))
 	t.Setenv("SUPER_BUILD_MAX_PARALLEL", "1")
 	t.Setenv("SUPER_BUILD_KILL_GRACE_MS", "100")
-	old := defaultAloneTimeout
+	old := slots.DefaultAloneTimeout
 	if old != 30*time.Minute {
 		t.Fatalf("default limit is %s", old)
 	}
-	defaultAloneTimeout = 400 * time.Millisecond
-	t.Cleanup(func() { defaultAloneTimeout = old })
+	slots.DefaultAloneTimeout = 400 * time.Millisecond
+	t.Cleanup(func() { slots.DefaultAloneTimeout = old })
 
 	write(t, filepath.Join(repo, "Package.swift"), "// swift-tools-version: 6.0\n")
 	bin := filepath.Join(t.TempDir(), "bin")
@@ -48,6 +50,33 @@ func TestAloneDefaultTimeout(t *testing.T) {
 		}
 		if !strings.Contains(stderr, "400ms") || !strings.Contains(stderr, "--timeout") {
 			t.Errorf("stderr %q", stderr)
+		}
+	})
+	t.Run("spm test precedence", func(t *testing.T) {
+		write(t, filepath.Join(repo, ".super-build.toml"), `version = 1
+[spm]
+packages_dir = "Packages"
+default_timeout = "250ms"
+[spm.timeouts]
+One = "150ms"
+`)
+		write(t, filepath.Join(repo, "Packages", "One", "Package.swift"), "")
+		for _, tc := range []struct {
+			args []string
+			want string
+		}{
+			{nil, "250ms"},
+			{[]string{"--package", "One"}, "150ms"},
+			{[]string{"--package", "One", "--timeout", "550ms"}, "550ms"},
+		} {
+			code, out, stderr := execute(false, append([]string{"spm", "test", "--alone"}, tc.args...)...)
+			var got model.Result
+			if err := json.Unmarshal([]byte(out), &got); err != nil || code != model.ExitTimeout || !strings.Contains(got.Message, tc.want) {
+				t.Fatalf("%v: want %s, exit %d, stdout %q, stderr %q", tc.args, tc.want, code, out, stderr)
+			}
+			if strings.Contains(stderr, "400ms") || !slices.Contains(tc.args, "--timeout") && !strings.Contains(stderr, tc.want) {
+				t.Errorf("%v: wrong limit in stderr %q", tc.args, stderr)
+			}
 		}
 	})
 	for _, args := range [][]string{
