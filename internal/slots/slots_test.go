@@ -116,7 +116,9 @@ type build struct {
 func (m *mac) start(name string, words ...string) *build {
 	m.t.Helper()
 	write(m.t, m.path(name, "Package.swift"), "")
-	write(m.t, m.path(name, ".git"), "")
+	if _, err := os.Stat(m.path(name, ".git")); os.IsNotExist(err) {
+		write(m.t, m.path(name, ".git"), "")
+	}
 	b := &build{m: m, name: name, cmd: exec.Command(cli, "spm", "build", "--json")}
 	b.cmd.Dir, b.cmd.Env = filepath.Join(m.tmp, name), slices.Clone(m.vars)
 	for _, w := range words {
@@ -568,7 +570,7 @@ func TestReportsAgain(t *testing.T) {
 	defer func(d time.Duration) { reportInterval = d }(reportInterval)
 	reportInterval = 600 * time.Millisecond
 	var lines []string
-	_, err := Acquire(context.Background(), Options{Dir: m.dir, Max: 1, WaitLimit: 3 * time.Second, Say: func(format string, args ...any) {
+	_, err := Acquire(context.Background(), Options{Dir: m.dir, Limits: Limits{Max: 1}, WaitLimit: 3 * time.Second, Say: func(format string, args ...any) {
 		lines = append(lines, fmt.Sprintf(format, args...))
 	}}, "spm build", "/x/b")
 	var e *model.Error

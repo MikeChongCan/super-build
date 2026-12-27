@@ -39,6 +39,7 @@ func Run(repo string, getenv func(string) string) *model.Result {
 	}
 
 	settings, err := config.LoadSettings(getenv)
+	rep.ExtraBuilds, rep.MaxPerProject = settings.ExtraBuilds, settings.MaxPerProject
 	if err == nil && len(settings.Warnings) > 0 {
 		rep.Checks = append(rep.Checks, model.DoctorCheck{
 			Name:    "user_config",
@@ -101,6 +102,10 @@ func Run(repo string, getenv func(string) string) *model.Result {
 			builds.Status, builds.Message = "warn", "builds run without a limit: "+err.Error()
 			builds.Fix = "Make " + settings.SlotsDir + " writable, or set SUPER_BUILD_SLOTS_DIR"
 		}
+	}
+	builds.Message += fmt.Sprintf("; extra builds: %d, max per project: %d", settings.ExtraBuilds, settings.MaxPerProject)
+	if settings.MaxBuilds == 0 {
+		builds.Message += " (ignored without a parallel limit)"
 	}
 	rep.Checks = append(rep.Checks, builds)
 

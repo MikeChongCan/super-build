@@ -667,19 +667,23 @@ func TestTurnLimitSkipsActionsWithoutSlots(t *testing.T) {
 	}
 }
 
-func TestCurrentMaxKeepsLastValidParallelLimit(t *testing.T) {
+func TestCurrentLimitsKeepsLastValidSet(t *testing.T) {
 	for _, e := range config.EnvInfos {
 		t.Setenv(e.Name, "")
 	}
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	read := currentMax(1)
+	read := currentLimits(slots.Limits{Max: 1})
 	for _, tc := range []struct {
-		turn           string
-		parallel, want int
-	}{{"30m", 2, 2}, {"bad", 3, 2}, {"0", 4, 4}} {
-		write(t, config.UserFile(os.Getenv), fmt.Sprintf("[builds]\nmax_parallel = %d\nmax_turn = %q", tc.parallel, tc.turn))
+		turn         string
+		limits, want slots.Limits
+	}{
+		{"30m", slots.Limits{Max: 2, ExtraBuilds: 3, MaxPerProject: 4}, slots.Limits{Max: 2, ExtraBuilds: 3, MaxPerProject: 4}},
+		{"bad", slots.Limits{Max: 3, ExtraBuilds: 5, MaxPerProject: 6}, slots.Limits{Max: 2, ExtraBuilds: 3, MaxPerProject: 4}},
+		{"0", slots.Limits{Max: 4, ExtraBuilds: 0, MaxPerProject: 1}, slots.Limits{Max: 4, ExtraBuilds: 0, MaxPerProject: 1}},
+	} {
+		write(t, config.UserFile(os.Getenv), fmt.Sprintf("[builds]\nmax_parallel = %d\nextra_builds = %d\nmax_per_project = %d\nmax_turn = %q", tc.limits.Max, tc.limits.ExtraBuilds, tc.limits.MaxPerProject, tc.turn))
 		if got := read(); got != tc.want {
-			t.Errorf("max_turn %s: got %d, want %d", tc.turn, got, tc.want)
+			t.Errorf("max_turn %s: got %+v, want %+v", tc.turn, got, tc.want)
 		}
 	}
 }

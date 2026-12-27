@@ -38,8 +38,10 @@ const MaxTurnSeconds = int64(math.MaxInt64 / time.Second)
 type MaxTurnValue any
 
 type UserBuilds struct {
-	MaxParallel *int         `toml:"max_parallel" json:"max_parallel,omitempty" jsonschema:"Builds and tests at the same time on this Mac. The others wait. Default: one for every 8 cores and 16 GB of memory, at least 1. 0 = no limit"`
-	MaxTurn     MaxTurnValue `toml:"max_turn" json:"max_turn,omitempty" jsonschema:"Longest turn of a local build without --reason, as a duration string or whole seconds. Default: no limit. 0 = no limit"`
+	MaxParallel   *int         `toml:"max_parallel" json:"max_parallel,omitempty" jsonschema:"Builds and tests at the same time on this Mac. The others wait. Default: one for every 8 cores and 16 GB of memory, at least 1. 0 = no limit"`
+	ExtraBuilds   *int         `toml:"extra_builds" json:"extra_builds,omitempty" jsonschema:"Extra builds allowed when the Mac has room. Default 0"`
+	MaxPerProject *int         `toml:"max_per_project" json:"max_per_project,omitempty" jsonschema:"Places per repository when another project waits. Default 0 = no limit"`
+	MaxTurn       MaxTurnValue `toml:"max_turn" json:"max_turn,omitempty" jsonschema:"Longest turn of a local build without --reason, as a duration string or whole seconds. Default: no limit. 0 = no limit"`
 }
 
 type UserCache struct {
@@ -84,6 +86,8 @@ type Settings struct {
 	SPMBuildDir          string // package or cache
 
 	MaxBuilds      int // builds at the same time; 0: no limit
+	ExtraBuilds    int
+	MaxPerProject  int
 	MaxTurn        time.Duration
 	MaxTurnFromEnv bool
 	SlotsDir       string // the same for all cache folders, because the limit is for the whole Mac
@@ -179,6 +183,8 @@ var EnvInfos = []EnvInfo{
 		return nil
 	}),
 	envVar("SUPER_BUILD_MAX_PARALLEL", "Overrides [builds] max_parallel", setInt(func(s *Settings) *int { return &s.MaxBuilds })),
+	envVar("SUPER_BUILD_EXTRA_BUILDS", "Overrides [builds] extra_builds", setInt(func(s *Settings) *int { return &s.ExtraBuilds })),
+	envVar("SUPER_BUILD_MAX_PER_PROJECT", "Overrides [builds] max_per_project", setInt(func(s *Settings) *int { return &s.MaxPerProject })),
 	envVar("SUPER_BUILD_MAX_TURN", "Overrides [builds] max_turn", func(s *Settings, v string) error {
 		d, err := ParseDuration(v)
 		if err != nil {
@@ -271,6 +277,8 @@ func LoadSettings(getenv func(string) string) (Settings, error) {
 		to   *int
 	}{
 		{"[builds] max_parallel", u.Builds.MaxParallel, &s.MaxBuilds},
+		{"[builds] extra_builds", u.Builds.ExtraBuilds, &s.ExtraBuilds},
+		{"[builds] max_per_project", u.Builds.MaxPerProject, &s.MaxPerProject},
 		{"[cache] cas_limit_gb", u.Cache.CASLimitGB, &s.Limits.CASLimitGB},
 		{"[cache] cas_max_gb", u.Cache.CASMaxGB, &s.Limits.CASMaxGB},
 		{"[cache] host_tools_max_gb", u.Cache.HostToolsMaxGB, &s.Limits.HostToolsMaxGB},

@@ -252,13 +252,15 @@ type DoctorCheck struct {
 }
 
 type DoctorReport struct {
-	DeveloperDir string        `json:"developer_dir,omitempty"`
-	XcodeVersion string        `json:"xcode_version,omitempty"`
-	XcodePin     string        `json:"xcode_pin,omitempty"`
-	CacheRoot    string        `json:"cache_root,omitempty"`
-	FreeBytes    int64         `json:"free_bytes"`
-	Checks       []DoctorCheck `json:"checks"`
-	Slots        *SlotsReport  `json:"slots,omitempty"`
+	DeveloperDir  string        `json:"developer_dir,omitempty"`
+	XcodeVersion  string        `json:"xcode_version,omitempty"`
+	XcodePin      string        `json:"xcode_pin,omitempty"`
+	CacheRoot     string        `json:"cache_root,omitempty"`
+	FreeBytes     int64         `json:"free_bytes"`
+	ExtraBuilds   int           `json:"extra_builds" jsonschema:"Extra builds allowed when the Mac has room. 0 = off"`
+	MaxPerProject int           `json:"max_per_project" jsonschema:"Places per repository when another project waits. 0 = off"`
+	Checks        []DoctorCheck `json:"checks"`
+	Slots         *SlotsReport  `json:"slots,omitempty"`
 }
 
 // SlotsReport says which builds run on this Mac and which wait for them.

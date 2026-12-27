@@ -47,18 +47,22 @@ func (env *Env) TakeSlot(ctx context.Context, command string, limit time.Duratio
 
 func (env *Env) SlotOptions(limit time.Duration, alone bool, turn slots.Turn, progress io.Writer) slots.Options {
 	s := env.Settings
+	limits := slotLimits(s)
 	return slots.Options{
-		Dir: s.SlotsDir, Max: s.MaxBuilds, CurrentMax: currentMax(s.MaxBuilds), CI: s.CI, Alone: alone, Inherited: s.SlotOwner, WaitLimit: limit, Turn: turn, Self: env.Self,
+		Dir: s.SlotsDir, Limits: limits, CurrentLimits: currentLimits(limits), CI: s.CI, Alone: alone, Inherited: s.SlotOwner, WaitLimit: limit, Turn: turn, Self: env.Self,
 		Say: func(format string, args ...any) { fmt.Fprintf(progress, "super-build: "+format+"\n", args...) },
 	}
 }
 
-// currentMax reads the limit for parallel builds from the user config again. A file that somebody is
-// just editing can be invalid: then the last good value counts.
-func currentMax(last int) func() int {
-	return func() int {
+func slotLimits(s config.Settings) slots.Limits {
+	return slots.Limits{Max: s.MaxBuilds, ExtraBuilds: s.ExtraBuilds, MaxPerProject: s.MaxPerProject}
+}
+
+// A file being edited can be invalid: then the last complete, valid set of limits counts.
+func currentLimits(last slots.Limits) func() slots.Limits {
+	return func() slots.Limits {
 		if s, err := config.LoadSettings(os.Getenv); err == nil {
-			last = s.MaxBuilds
+			last = slotLimits(s)
 		}
 		return last
 	}

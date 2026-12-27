@@ -74,11 +74,9 @@ var DefaultAloneTimeout = 30 * time.Minute
 // Options are the limit and the place of the line.
 type Options struct {
 	Dir string
-	Max int // builds at the same time; 0: no limit
-	// CurrentMax reads the limit again while the build waits. Without it, a build that joined the line
-	// before the owner raised the limit holds up everyone behind it. Nil: Max stays.
-	CurrentMax func() int
-	CI         bool
+	Limits
+	CurrentLimits func() Limits
+	CI            bool
 	// Alone waits until no other build runs, and no other build starts until this one ends.
 	Alone bool
 	// RequireLock refuses to run on a lock error. An explicit zero limit still disables slots.
@@ -95,18 +93,21 @@ type Options struct {
 
 // record is the content of a file in use.
 type record struct {
-	Command string        `json:"command"`
-	Project string        `json:"project"` // path of the worktree
-	Since   time.Time     `json:"since"`
-	CI      bool          `json:"ci"`
-	Limit   time.Duration `json:"limit,omitempty"`
-	Reason  string        `json:"reason,omitempty"`
+	Command    string        `json:"command"`
+	Project    string        `json:"project"`              // path of the worktree
+	Repository string        `json:"repository,omitempty"` // absent on versions without line limits
+	Alone      bool          `json:"alone"`
+	Since      time.Time     `json:"since"`
+	CI         bool          `json:"ci"`
+	Limit      time.Duration `json:"limit,omitempty"`
+	Reason     string        `json:"reason,omitempty"`
 	// HeadStart is in the file because every process sorts the line itself, and versions with another
 	// head start wait in the same line. If two of them used their own number for the same CI job, each
 	// could wait for the other.
 	HeadStart time.Duration `json:"head_start,omitempty"`
 
-	pid int // from the kernel, not from the file
+	pid              int    // from the kernel, not from the file
+	legacyRepository string // inferred locally, never proof that the writer knows the limits
 }
 
 func (r record) String() string {
@@ -263,19 +264,24 @@ func Acquire(ctx context.Context, o Options, command, project string) (*Slot, er
 		return nil, nil
 	}
 	start := time.Now()
-	l := line{Options: o, own: record{Command: command, Project: project, Since: start, CI: o.CI, Limit: o.Turn.Limit, Reason: o.Turn.Reason, pid: os.Getpid()}}
+	l := line{Options: o, own: record{
+		Command: command, Project: project, Repository: repository(project),
+		Alone: o.Alone, Since: start, CI: o.CI, Limit: o.Turn.Limit, Reason: o.Turn.Reason, pid: os.Getpid(),
+	}}
 	if o.CI {
 		l.own.HeadStart = ciHeadStart
 	}
 	defer l.leave()
 	var reported time.Time
+	var previous decision
 	for {
-		if l.CurrentMax != nil && l.ticket != nil {
-			if l.Max = l.CurrentMax(); l.Max == 0 {
+		if l.CurrentLimits != nil && l.ticket != nil {
+			if l.Limits = l.CurrentLimits(); l.Max == 0 {
 				return nil, nil
 			}
 		}
-		slot, err := l.try(ctx)
+		idle := l.ExtraBuilds > 0 && !l.Alone && machineIdle()
+		slot, err := l.try(ctx, idle)
 		waited := time.Since(start)
 		switch {
 		case ctx.Err() != nil:
@@ -298,9 +304,14 @@ func Acquire(ctx context.Context, o Options, command, project string) (*Slot, er
 		case o.WaitLimit > 0 && waited >= o.WaitLimit:
 			return nil, model.Errorf(model.CodeSlotTimeout, "%s did not start: no build slot was free for %s; running: %s", command, o.WaitLimit, list(l.running))
 		}
-		if reported.IsZero() || time.Since(reported) >= reportInterval {
+		if reported.IsZero() || time.Since(reported) >= reportInterval || (l.reason == waitProject && previous != waitProject) {
+			previous = l.reason
+			why := ""
+			if l.reason == waitProject {
+				why = ", " + string(waitProject)
+			}
 			reported = time.Now()
-			o.Say("waiting for a build slot: place %d of %d in line, waited %s; running: %s", l.place+1, l.waiting, waited.Round(time.Second), list(l.running))
+			o.Say("waiting for a build slot: place %d of %d in line%s, waited %s; running: %s", l.place+1, l.waiting, why, waited.Round(time.Second), list(l.running))
 		}
 		pause := pollInterval
 		if o.WaitLimit > 0 {
@@ -332,6 +343,8 @@ type line struct {
 	// What the last try saw.
 	place, waiting int
 	running        []record
+	reason         decision
+	room           observation
 }
 
 func (l *line) leave() {
@@ -344,7 +357,8 @@ func (l *line) leave() {
 }
 
 // try takes a slot when it is the turn of this build. It returns nil when the build has to wait.
-func (l *line) try(ctx context.Context) (*Slot, error) {
+func (l *line) try(ctx context.Context, idle bool) (*Slot, error) {
+	sampled := time.Now()
 	unlock, err := mutex(ctx, l.Dir)
 	if err != nil {
 		return nil, err
@@ -375,17 +389,21 @@ func (l *line) try(ctx context.Context) (*Slot, error) {
 	inOrder(waiting)
 	l.waiting = len(waiting)
 	l.place = slices.IndexFunc(waiting, func(r record) bool { return r.pid == l.own.pid })
+	if l.MaxPerProject > 0 {
+		identifyLegacy(inUse)
+		identifyLegacy(waiting)
+	}
+	room := l.room.ready(sampled, idle && time.Since(sampled) <= pollInterval, inUse)
+	l.reason = decide(inUse, waiting, l.Limits, room)[l.place]
+	if l.reason != startNow && l.reason != reserve {
+		// Give back reservations when CI takes the lead.
+		closeAll(l.kept)
+		l.kept = nil
+		return nil, nil
+	}
 	want := 1
 	if l.Alone {
-		if l.place > 0 {
-			// A CI job went ahead. If it wants to run alone too, each would wait for the other's slots.
-			closeAll(l.kept)
-			l.kept = nil
-			return nil, nil
-		}
 		want = max(l.Max-len(inUse), 1)
-	} else if l.place >= l.Max-len(inUse) {
-		return nil, nil
 	}
 	for len(l.kept) < want {
 		f, err := claim(l.Dir, slotFiles, l.own, l.kept...)
@@ -394,7 +412,7 @@ func (l *line) try(ctx context.Context) (*Slot, error) {
 		}
 		l.kept = append(l.kept, f)
 	}
-	if l.Alone && len(inUse) > 0 {
+	if l.reason == reserve {
 		return nil, nil
 	}
 	taken := l.own

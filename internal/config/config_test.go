@@ -165,6 +165,8 @@ func TestSettingsPrecedence(t *testing.T) {
 func TestSettingsReject(t *testing.T) {
 	for _, text := range []string{
 		"[builds]\nmax_parallel = -1",
+		"[builds]\nextra_builds = -1",
+		"[builds]\nmax_per_project = -1",
 		"[cache]\nmin_free_gb = -1",
 		"[cache]\nmin_free_gb = 'ten'",
 		"[cache\nmin_free_gb = 1",
@@ -172,9 +174,28 @@ func TestSettingsReject(t *testing.T) {
 		_, err := LoadSettings(environment(t, text, nil))
 		wantCode(t, err, model.CodeConfig, "config.toml")
 	}
-	for name, value := range map[string]string{"SUPER_BUILD_CAS_MAX_GB": "-1", "SUPER_BUILD_AUTOCLEAN": "maybe"} {
+	for name, value := range map[string]string{"SUPER_BUILD_CAS_MAX_GB": "-1", "SUPER_BUILD_AUTOCLEAN": "maybe", "SUPER_BUILD_EXTRA_BUILDS": "-1", "SUPER_BUILD_MAX_PER_PROJECT": "bad"} {
 		_, err := LoadSettings(environment(t, "", map[string]string{name: value}))
 		wantCode(t, err, model.CodeUsage, name)
+	}
+}
+
+func TestAdditionalBuildLimits(t *testing.T) {
+	for _, tc := range []struct {
+		name, user        string
+		vars              map[string]string
+		extra, perProject int
+	}{
+		{name: "defaults"},
+		{name: "user", user: "[builds]\nextra_builds = 2\nmax_per_project = 3", extra: 2, perProject: 3},
+		{name: "environment overrides user", user: "[builds]\nextra_builds = 2\nmax_per_project = 3", vars: map[string]string{"SUPER_BUILD_EXTRA_BUILDS": "0", "SUPER_BUILD_MAX_PER_PROJECT": "4"}, perProject: 4},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, err := LoadSettings(environment(t, tc.user, tc.vars))
+			if err != nil || s.ExtraBuilds != tc.extra || s.MaxPerProject != tc.perProject {
+				t.Fatalf("settings: %+v, error: %v", s, err)
+			}
+		})
 	}
 }
 

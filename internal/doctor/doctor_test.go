@@ -2,6 +2,7 @@ package doctor
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -20,6 +21,23 @@ func write(t *testing.T, path, text string) {
 	if err := os.WriteFile(path, []byte(text), 0o755); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func TestBuildLimitsReported(t *testing.T) {
+	repo, home := t.TempDir(), t.TempDir()
+	write(t, filepath.Join(repo, ".git"), "x")
+	vars := map[string]string{"HOME": home, "DEVELOPER_DIR": fakeXcode(t, "27.3"), "SUPER_BUILD_MAX_PARALLEL": "0", "SUPER_BUILD_EXTRA_BUILDS": "2", "SUPER_BUILD_MAX_PER_PROJECT": "3"}
+	r := Run(repo, func(name string) string { return vars[name] })
+	b, err := json.Marshal(r.Doctor)
+	if err != nil || !strings.Contains(string(b), `"extra_builds":2`) || !strings.Contains(string(b), `"max_per_project":3`) {
+		t.Fatalf("doctor JSON: %s, %v", b, err)
+	}
+	for _, c := range r.Doctor.Checks {
+		if c.Name == "build_slots" && strings.Contains(c.Message, "extra builds: 2, max per project: 3 (ignored without a parallel limit)") {
+			return
+		}
+	}
+	t.Fatalf("build_slots check: %+v", r.Doctor.Checks)
 }
 
 func fakeXcode(t *testing.T, version string) string {
