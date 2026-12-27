@@ -314,6 +314,9 @@ func TestMaxTurn(t *testing.T) {
 		{name: "user file", user: "[builds]\nmax_turn = '30m'", want: 30 * time.Minute},
 		{name: "environment overrides file", user: "[builds]\nmax_turn = '30m'", vars: map[string]string{"SUPER_BUILD_MAX_TURN": "45m"}, want: 45 * time.Minute},
 		{name: "zero disables limit", user: "[builds]\nmax_turn = '0'"},
+		{name: "integer seconds", user: "[builds]\nmax_turn = 1800", want: 30 * time.Minute},
+		{name: "integer zero disables limit", user: "[builds]\nmax_turn = 0"},
+		{name: "integer environment override", user: "[builds]\nmax_turn = 1800", vars: map[string]string{"SUPER_BUILD_MAX_TURN": "45m"}, want: 45 * time.Minute},
 		{name: "environment disables limit", user: "[builds]\nmax_turn = '30m'", vars: map[string]string{"SUPER_BUILD_MAX_TURN": "0"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -335,6 +338,16 @@ func TestMaxTurn(t *testing.T) {
 		t.Run("bad environment "+value, func(t *testing.T) {
 			_, err := LoadSettings(environment(t, "", map[string]string{"SUPER_BUILD_MAX_TURN": value}))
 			wantCode(t, err, model.CodeUsage, "SUPER_BUILD_MAX_TURN")
+		})
+	}
+	for _, value := range []string{"-1", "1.5", "true", "[1]", "9223372037"} {
+		t.Run("invalid file value "+value, func(t *testing.T) {
+			_, err := LoadSettings(environment(t, "[builds]\nmax_turn = "+value, nil))
+			want := "a duration string or a whole number of seconds"
+			if value == "-1" || value == "9223372037" {
+				want = "between 0 and 9223372036 seconds"
+			}
+			wantCode(t, err, model.CodeConfig, "[builds] max_turn must be "+want)
 		})
 	}
 }

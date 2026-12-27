@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -31,9 +32,14 @@ type UserSPM struct {
 	BuildDir *string `toml:"build_dir" json:"build_dir,omitempty" jsonschema:"Where SwiftPM writes build files: package (default, <package>/.build) or cache (managed cache folder)"`
 }
 
+const MaxTurnSeconds = int64(math.MaxInt64 / time.Second)
+
+// A named type lets the schema describe both TOML representations of max_turn.
+type MaxTurnValue any
+
 type UserBuilds struct {
-	MaxParallel *int    `toml:"max_parallel" json:"max_parallel,omitempty" jsonschema:"Builds and tests at the same time on this Mac. The others wait. Default: one for every 8 cores and 16 GB of memory, at least 1. 0 = no limit"`
-	MaxTurn     *string `toml:"max_turn" json:"max_turn,omitempty" jsonschema:"Longest turn of a local build without --reason, for example 30m. Default: no limit. 0 = no limit"`
+	MaxParallel *int         `toml:"max_parallel" json:"max_parallel,omitempty" jsonschema:"Builds and tests at the same time on this Mac. The others wait. Default: one for every 8 cores and 16 GB of memory, at least 1. 0 = no limit"`
+	MaxTurn     MaxTurnValue `toml:"max_turn" json:"max_turn,omitempty" jsonschema:"Longest turn of a local build without --reason, as a duration string or whole seconds. Default: no limit. 0 = no limit"`
 }
 
 type UserCache struct {
@@ -280,12 +286,21 @@ func LoadSettings(getenv func(string) string) (Settings, error) {
 		}
 		*v.to = *v.from
 	}
-	if u.Builds.MaxTurn != nil {
-		d, err := ParseDuration(*u.Builds.MaxTurn)
+	switch v := u.Builds.MaxTurn.(type) {
+	case nil:
+	case string:
+		d, err := ParseDuration(v)
 		if err != nil {
 			return s, model.Errorf(model.CodeConfig, "%s: [builds] max_turn: %v", path, err).Steps("Edit " + path)
 		}
 		s.MaxTurn = d
+	case int64:
+		if v < 0 || v > MaxTurnSeconds {
+			return s, model.Errorf(model.CodeConfig, "%s: [builds] max_turn must be between 0 and %d seconds", path, MaxTurnSeconds).Steps("Edit " + path)
+		}
+		s.MaxTurn = time.Duration(v) * time.Second
+	default:
+		return s, model.Errorf(model.CodeConfig, "%s: [builds] max_turn must be a duration string or a whole number of seconds", path).Steps("Edit " + path)
 	}
 	if u.Trust.SkipMacroValidation != nil {
 		s.SkipMacroValidation = *u.Trust.SkipMacroValidation

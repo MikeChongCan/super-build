@@ -463,6 +463,47 @@ func TestAppPathAndRun(t *testing.T) {
 	wantError(t, r, model.CodeRunFailed, model.ExitFailure)
 }
 
+func TestRunLaunchDeadline(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		alone       bool
+		timeout     time.Duration
+		wantTimeout time.Duration
+	}{
+		{name: "machine limit only"},
+		{name: "alone with machine limit", alone: true, wantTimeout: slots.DefaultAloneTimeout},
+		{name: "explicit timeout", timeout: 20 * time.Minute, wantTimeout: 20 * time.Minute},
+		{name: "alone with explicit timeout", alone: true, timeout: 20 * time.Minute, wantTimeout: 20 * time.Minute},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFixture(t, "exit 0")
+			f.env.Settings.MaxBuilds, f.env.Settings.SlotsDir, f.env.Settings.MaxTurn = 1, t.TempDir(), 10*time.Minute
+			write(t, filepath.Join(f.tmp, "products", "App.app", "x"), "")
+			var called bool
+			req := RunRequest{
+				Action: "run", TargetRequest: TargetRequest{Platform: config.PlatformMacOS},
+				Alone: tc.alone, Timeout: tc.timeout, TimeoutSet: tc.timeout > 0, Reason: "complete run",
+				Launcher: func(ctx context.Context, _ LaunchRequest) (*model.RunInfo, error) {
+					called = true
+					deadline, ok := ctx.Deadline()
+					if tc.wantTimeout == 0 {
+						if ok {
+							t.Errorf("machine limit reached launch: %v", deadline)
+						}
+					} else if remaining := time.Until(deadline); !ok || remaining > tc.wantTimeout || remaining < tc.wantTimeout-time.Minute {
+						t.Errorf("launch deadline: %v, present %v; want about %v", remaining, ok, tc.wantTimeout)
+					}
+					return &model.RunInfo{}, nil
+				},
+			}
+			r := Execute(context.Background(), f.env, req, io.Discard)
+			if !r.OK || !called {
+				t.Fatalf("result %+v; launcher called: %v", r, called)
+			}
+		})
+	}
+}
+
 // Two builds of different worktrees hold the compilation cache at the same time, and the cleanup
 // cannot take it from them.
 func TestBuildHoldsTheSharedCache(t *testing.T) {

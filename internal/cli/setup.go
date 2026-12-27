@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"reflect"
 
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/spf13/cobra"
@@ -192,7 +193,15 @@ func describe(root *cobra.Command) (*Description, error) {
 	if d.ProjectConfig, err = jsonschema.For[config.Project](nil); err != nil {
 		return nil, err
 	}
-	d.UserConfig, err = jsonschema.For[config.User](nil)
+	zero, maxSeconds := float64(0), float64(config.MaxTurnSeconds)
+	d.UserConfig, err = jsonschema.For[config.User](&jsonschema.ForOptions{
+		TypeSchemas: map[reflect.Type]*jsonschema.Schema{
+			reflect.TypeFor[config.MaxTurnValue](): {OneOf: []*jsonschema.Schema{
+				{Type: "string"},
+				{Type: "integer", Minimum: &zero, Maximum: &maxSeconds},
+			}},
+		},
+	})
 	return d, err
 }
 

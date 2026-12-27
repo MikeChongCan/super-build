@@ -264,6 +264,18 @@ func TestDocumentedCommands(t *testing.T) {
 	}
 }
 
+func TestMaxTurnSchema(t *testing.T) {
+	_, out, _ := execute(false, "schema")
+	var d Description
+	if err := json.Unmarshal([]byte(out), &d); err != nil {
+		t.Fatal(err)
+	}
+	choices := d.UserConfig.Properties["builds"].Properties["max_turn"].OneOf
+	if len(choices) != 2 || choices[0].Type != "string" || choices[1].Type != "integer" || choices[1].Minimum == nil || *choices[1].Minimum != 0 || choices[1].Maximum == nil || *choices[1].Maximum != 9223372036 {
+		t.Errorf("max_turn schema choices = %+v", choices)
+	}
+}
+
 // schema prints what the code really has.
 func TestSchema(t *testing.T) {
 	_, out, _ := execute(false, "schema")

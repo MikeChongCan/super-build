@@ -286,6 +286,34 @@ func TestMaxTurnSlotProcess(t *testing.T) {
 		}
 	})
 
+	t.Run("max_turn runs without a slot lock and still limits the command", func(t *testing.T) {
+		t.Setenv("SUPER_BUILD_MAX_TURN", "300ms")
+		blocked := filepath.Join(t.TempDir(), "not-a-folder")
+		if err := os.WriteFile(blocked, []byte("blocked"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("SUPER_BUILD_SLOTS_DIR", filepath.Join(blocked, "slots"))
+
+		code, stdout, stderr := run("slot", "--", "sh", "-c", "echo started; sleep 2")
+		if code != model.ExitTurnLimit || stdout != "started\n" {
+			t.Fatalf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
+		}
+		if !strings.Contains(stderr, "warning: this build runs without a limit for parallel builds") || !strings.Contains(stderr, "turn_limit") {
+			t.Errorf("stderr should warn about slots and the turn limit: %q", stderr)
+		}
+
+		for _, args := range [][]string{
+			{"slot", "--timeout", "1s", "--reason", "required task", "--", "true"},
+			{"slot", "--alone", "--", "true"},
+		} {
+			code, stdout, stderr := run(append([]string{"--format", "json"}, args...)...)
+			var got model.Result
+			if err := json.Unmarshal([]byte(stdout), &got); err != nil || code != model.ExitLockBusy || got.ErrorCode != model.CodeBusy || !strings.Contains(got.Message, "cannot acquire a build slot") || strings.Contains(stderr, "warning: this build runs without a limit") {
+				t.Errorf("%q: exit %d, stdout %q, stderr %q", args, code, stdout, stderr)
+			}
+		}
+	})
+
 	t.Run("long timeout without reason fails before waiting", func(t *testing.T) {
 		t.Setenv("SUPER_BUILD_MAX_TURN", "250ms")
 		ready := filepath.Join(t.TempDir(), "ready")

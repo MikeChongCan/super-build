@@ -229,7 +229,7 @@ func (a *app) runSlot(c *cobra.Command, args []string) error {
 	}
 	env.WarnSettings(a.stderr)
 	opts := env.SlotOptions(limit, a.alone, turn, a.stderr)
-	opts.RequireLock = timeout > 0
+	opts.RequireLock = a.alone || (timeout > 0 && !turn.MachineLimit)
 	slot, err := slots.Acquire(c.Context(), opts, "slot "+filepath.Base(args[0]), env.RepoRoot)
 	if err != nil {
 		return err

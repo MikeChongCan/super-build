@@ -173,12 +173,16 @@ func (r *run) execute(ctx context.Context, start time.Time) error {
 		}
 		turn.Announce(r.progress)
 	}
-	// Preparation takes no slot. The machine limit starts after the wait.
-	prep := turn
-	if prep.MachineLimit {
-		prep = slots.Turn{}
+	// Preparation and launch take no slot. Only the command's own limit applies there.
+	command := turn
+	if turn.MachineLimit {
+		command = slots.Turn{}
+		if r.req.Alone {
+			command.Limit = slots.DefaultAloneTimeout
+		}
 	}
-	limited, cancel := prep.WithTimeLimit(ctx, "xcode "+r.req.Action)
+	what := "xcode " + r.req.Action
+	limited, cancel := command.WithTimeLimit(ctx, what)
 	defer cancel()
 	if err := r.prepare(limited); err != nil {
 		return err
@@ -201,7 +205,7 @@ func (r *run) execute(ctx context.Context, start time.Time) error {
 	}
 	if r.req.needsSlot() {
 		waiting := time.Now()
-		r.slot, err = r.env.TakeSlot(ctx, "xcode "+r.req.Action, r.req.WaitTimeout, r.req.Alone, turn, r.progress)
+		r.slot, err = r.env.TakeSlot(ctx, what, r.req.WaitTimeout, r.req.Alone, turn, r.progress)
 		if err != nil {
 			r.res.Timing.WaitedMS = time.Since(waiting).Milliseconds()
 			return err
@@ -211,10 +215,15 @@ func (r *run) execute(ctx context.Context, start time.Time) error {
 			r.res.Timing.WaitedMS = r.slot.Waited.Milliseconds()
 		}
 		r.childEnv = append(r.childEnv, r.slot.Env()...)
-		limited, cancel = turn.WithTimeLimit(ctx, "xcode "+r.req.Action) // the time limit starts here
+		limited, cancel = command.WithTimeLimit(ctx, what) // exclude the wait in line
 		defer cancel()
 	}
-	return r.build(limited, start)
+	buildCtx := limited
+	if turn.MachineLimit {
+		buildCtx, cancel = turn.WithTimeLimit(limited, what)
+		defer cancel()
+	}
+	return r.build(buildCtx, limited, start)
 }
 
 // prepare finds the Xcode, the target and all paths. It changes nothing except the platform record.
@@ -530,7 +539,7 @@ func (r *run) say(format string, args ...any) {
 
 // build does the real work. The caller holds the lock on DerivedData. The order is important: the
 // cleanup comes before the shared locks, because it cannot delete what this process holds.
-func (r *run) build(ctx context.Context, start time.Time) error {
+func (r *run) build(ctx, launchCtx context.Context, start time.Time) error {
 	store := r.env.Store
 	// After the build, so that both do not use the disk at the same time.
 	defer r.cleanLater()
@@ -609,7 +618,7 @@ func (r *run) build(ctx context.Context, start time.Time) error {
 	}
 	if r.req.Action == "run" {
 		r.slot.Release() // an app that only runs needs no slot
-		return r.launch(ctx)
+		return r.launch(launchCtx)
 	}
 	return nil
 }
