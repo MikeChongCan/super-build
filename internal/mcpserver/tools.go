@@ -36,7 +36,7 @@ type xcodeInput struct {
 	DryRun         bool     `json:"dry_run,omitempty" jsonschema:"Return the xcodebuild command and change nothing"`
 	CacheRemarks   *bool    `json:"cache_remarks,omitempty" jsonschema:"Write one cache hit or miss per task to the raw log"`
 	ExtraArgs      []string `json:"extra_args,omitempty" jsonschema:"More arguments for xcodebuild"`
-	TimeoutSec     int      `json:"timeout_sec,omitempty" jsonschema:"Stop after this many seconds. The time in the line for a build slot does not count. Default: no limit"`
+	TimeoutSec     int      `json:"timeout_sec,omitempty" jsonschema:"Stop after this many seconds. The time in the line for a build slot does not count. Default: 30 minutes when alone, otherwise no limit"`
 	WaitTimeoutSec int      `json:"wait_timeout_sec,omitempty" jsonschema:"Give up when no build slot is free after this many seconds. Default: no limit"`
 	Alone          bool     `json:"alone,omitempty" jsonschema:"Wait until no other build runs, and let no other build start until this one ends. For tests with time limits"`
 }
@@ -73,7 +73,7 @@ type spmInput struct {
 	Jobs           int      `json:"jobs,omitempty" jsonschema:"Number of parallel build jobs. Default: decided by swift"`
 	DryRun         bool     `json:"dry_run,omitempty" jsonschema:"Return the swift command and run nothing"`
 	ExtraArgs      []string `json:"extra_args,omitempty" jsonschema:"More arguments for swift"`
-	TimeoutSec     int      `json:"timeout_sec,omitempty" jsonschema:"Stop after this many seconds. The time in the line for a build slot does not count. Default: from the config, else no limit"`
+	TimeoutSec     int      `json:"timeout_sec,omitempty" jsonschema:"Stop after this many seconds. The time in the line for a build slot does not count. Default: 30 minutes when alone, otherwise from the config or unlimited"`
 	WaitTimeoutSec int      `json:"wait_timeout_sec,omitempty" jsonschema:"Give up when no build slot is free after this many seconds. Default: no limit"`
 	Alone          bool     `json:"alone,omitempty" jsonschema:"Wait until no other build runs, and let no other build start until this one ends. For tests with time limits"`
 }

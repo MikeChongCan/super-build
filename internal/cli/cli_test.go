@@ -129,7 +129,7 @@ func TestInvalidCommands(t *testing.T) {
 		{"xcode", "run", "--env", "NAME"}, {"xcode", "build", "--platform", "tvos"}, {"spm", "test", "--target", "X"},
 		{"xcode"}, {"xcode", "biuld"}, {"xcode", "biuld", "--scheme", "App"}, {"spm"}, {"app", "--json"}, {"cache", "purge"}, {"targets"},
 		{"xcode", "build", "--skip-macro-validation=maybe"},
-		{"slot"}, {"slot", "--"}, {"slot", "true"}, {"slot", "true", "--", "x"}, {"slot", "--timeout", "5m", "--", "true"},
+		{"slot"}, {"slot", "--"}, {"slot", "true"}, {"slot", "true", "--", "x"},
 		{"slot", "--", "no-such-command"},
 	} {
 		if r := result(t, args...); r.ErrorCode != model.CodeUsage || r.ExitCode != model.ExitUsage {

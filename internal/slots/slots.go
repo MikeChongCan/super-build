@@ -183,12 +183,16 @@ func Exec(args []string) {
 		fmt.Fprintf(os.Stderr, "super-build: start %s: %v\n", args[2], err)
 		os.Exit(code)
 	}
-	// Without O_CLOEXEC, because closing the file would drop the lock. An error is no reason to stop:
-	// the same user can still build when the folder of the slots is gone.
-	if fd, err := unix.Open(args[1], unix.O_RDONLY, 0); err == nil {
-		if ok, err := lock(uintptr(fd), unix.F_RDLCK, buildByte, 1); err == nil && !ok {
-			fail(model.ExitLockBusy, errors.New("super-build ended, and another build has its slot"))
-		}
+	// Keep the descriptor across exec. The parent may already be gone, so
+	// never start the command unless this process holds the slot itself.
+	fd, err := unix.Open(args[1], unix.O_RDONLY, 0)
+	if err != nil {
+		fail(model.ExitLockBusy, err)
+	}
+	if ok, err := lock(uintptr(fd), unix.F_RDLCK, buildByte, 1); err != nil {
+		fail(model.ExitLockBusy, err)
+	} else if !ok {
+		fail(model.ExitLockBusy, errors.New("super-build ended, and another build has its slot"))
 	}
 	path, err := exec.LookPath(args[2])
 	if err == nil {

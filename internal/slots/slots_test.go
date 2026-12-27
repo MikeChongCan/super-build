@@ -448,16 +448,13 @@ func TestNestedBuild(t *testing.T) {
 // slot starts `super-build slot -- sh -c script` in the project name.
 func (m *mac) slot(name, script string, vars ...string) *build {
 	m.t.Helper()
-	return m.slotCommand(false, name, script, vars...)
+	return m.slotCommand(nil, name, script, vars...)
 }
 
-func (m *mac) slotCommand(alone bool, name, script string, vars ...string) *build {
+func (m *mac) slotCommand(flags []string, name, script string, vars ...string) *build {
 	m.t.Helper()
 	write(m.t, m.path(name, ".git"), "")
-	args := []string{"slot"}
-	if alone {
-		args = append(args, "--alone")
-	}
+	args := append([]string{"slot"}, flags...)
 	b := &build{m: m, name: name, cmd: exec.Command(cli, append(args, "--", "sh", "-c", script)...)}
 	b.cmd.Dir, b.cmd.Env = filepath.Join(m.tmp, name), append(slices.Clone(m.vars), vars...)
 	b.cmd.Stdout, b.cmd.Stderr = &b.stdout, &b.stderr
@@ -654,10 +651,10 @@ func TestAloneKilledAndTimedOut(t *testing.T) {
 func TestSlotCommandAlone(t *testing.T) {
 	m := newMac(t)
 	m.vars = append(m.vars, "SUPER_BUILD_MAX_PARALLEL=2")
-	// The command replaces super-build, and the build in it uses its slot.
+	// The supervised command and the build in it use the same slot.
 	write(t, m.path("script", "Package.swift"), "")
 	m.let("script")
-	s := m.slotCommand(true, "script", `"$CLI" spm build --json && touch inner && while [ ! -e end ]; do sleep 0.05; done`)
+	s := m.slotCommand([]string{"--alone"}, "script", `"$CLI" spm build --json && touch inner && while [ ! -e end ]; do sleep 0.05; done`)
 	m.until("the inner build ends", func() bool { _, err := os.Stat(m.path("script", "inner")); return err == nil })
 	b := m.start("b")
 	b.waits()
@@ -668,4 +665,23 @@ func TestSlotCommandAlone(t *testing.T) {
 	write(t, m.path("script", "end"), "")
 	_ = s.cmd.Wait()
 	b.builds()
+}
+
+func TestExecRequiresSlot(t *testing.T) {
+	cmd := exec.Command(cli, execCommand, filepath.Join(t.TempDir(), "missing"), "echo", "started")
+	if out, err := cmd.Output(); err == nil || cmd.ProcessState.ExitCode() != model.ExitLockBusy || len(out) != 0 {
+		t.Fatalf("expected refusal without a slot, got %v, stdout %q", err, out)
+	}
+}
+
+func TestSlotTimeoutExcludesWait(t *testing.T) {
+	m := newMac(t)
+	m.start("a").builds()
+	b := m.slotCommand([]string{"--timeout=1s", "--wait-timeout=10s"}, "b", "echo started")
+	b.waits()
+	time.Sleep(1100 * time.Millisecond)
+	m.let("a")
+	if err := b.cmd.Wait(); err != nil || b.stdout.String() != "started\n" {
+		t.Fatalf("after waiting: %v, stdout %q, stderr %q", err, b.stdout.String(), b.stderr.String())
+	}
 }

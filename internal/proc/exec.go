@@ -108,14 +108,16 @@ func (w *LogTeeWriter) Err() error {
 }
 
 type RunOptions struct {
-	Name      string
-	Args      []string
-	Dir       string
-	Env       []string
-	Stdout    io.Writer
-	Stderr    io.Writer
-	Timeout   time.Duration
-	KillGrace time.Duration
+	Name           string
+	Args           []string
+	Dir            string
+	Env            []string
+	Stdin          io.Reader
+	Stdout         io.Writer
+	Stderr         io.Writer
+	Timeout        time.Duration
+	KillGrace      time.Duration
+	ForwardSignals <-chan os.Signal
 	// SignalChildOnly sends SIGTERM only to the direct child PID (not -pgid)
 	// and waits without an upper bound for the child to exit (logging to stderr
 	// every 30s), never sending SIGKILL. The CLI child owns teardown of its own
@@ -147,6 +149,7 @@ func Run(ctx context.Context, opts RunOptions) (RunResult, error) {
 	if len(opts.Env) > 0 {
 		cmd.Env = opts.Env
 	}
+	cmd.Stdin = opts.Stdin
 	cmd.Stdout = opts.Stdout
 	cmd.Stderr = opts.Stderr
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
@@ -186,15 +189,21 @@ func Run(ctx context.Context, opts RunOptions) (RunResult, error) {
 		canceled bool
 	)
 
-	select {
-	case waitErr = <-waitCh:
-	case <-timerCh:
-		timedOut = true
-		waitErr = terminate()
-	case <-ctx.Done():
-		timedOut = errors.Is(ctx.Err(), context.DeadlineExceeded)
-		canceled = !timedOut
-		waitErr = terminate()
+	for {
+		select {
+		case sig := <-opts.ForwardSignals:
+			_ = unix.Kill(-pid, sig.(syscall.Signal))
+			continue
+		case waitErr = <-waitCh:
+		case <-timerCh:
+			timedOut = true
+			waitErr = terminate()
+		case <-ctx.Done():
+			timedOut = errors.Is(ctx.Err(), context.DeadlineExceeded)
+			canceled = !timedOut
+			waitErr = terminate()
+		}
+		break
 	}
 
 	res := RunResult{
