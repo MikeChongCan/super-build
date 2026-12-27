@@ -155,11 +155,17 @@ func build(p *printer, r *model.Result) {
 
 func slotUses(p *printer, state string, uses []model.SlotUse) {
 	for _, u := range uses {
-		ci := ""
+		details := ""
 		if u.CI {
-			ci = ", CI"
+			details += ", CI"
 		}
-		p.line("  %s: %s in %s (pid %d, since %s%s)%s", state, u.Command, u.Project, u.PID, u.Since, ci, u.TurnText())
+		if u.NoExtra {
+			details += ", no extra builds"
+		}
+		if u.NoProjectLimit {
+			details += ", no project limit"
+		}
+		p.line("  %s: %s in %s (pid %d, since %s%s)%s", state, u.Command, u.Project, u.PID, u.Since, details, u.TurnText())
 	}
 }
 

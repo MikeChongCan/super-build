@@ -49,7 +49,9 @@ func (env *Env) SlotOptions(limit time.Duration, alone bool, turn slots.Turn, pr
 	s := env.Settings
 	limits := slotLimits(s)
 	return slots.Options{
-		Dir: s.SlotsDir, Limits: limits, CurrentLimits: currentLimits(limits), CI: s.CI, Alone: alone, Inherited: s.SlotOwner, WaitLimit: limit, Turn: turn, Self: env.Self,
+		Dir: s.SlotsDir, Limits: limits, CurrentLimits: currentLimits(limits), CI: s.CI, Alone: alone,
+		NoExtra: s.NoExtra, NoProjectLimit: s.NoProjectLimit,
+		Inherited: s.SlotOwner, WaitLimit: limit, Turn: turn, Self: env.Self,
 		Say: func(format string, args ...any) { fmt.Fprintf(progress, "super-build: "+format+"\n", args...) },
 	}
 }

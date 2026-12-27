@@ -78,7 +78,9 @@ type Options struct {
 	CurrentLimits func() Limits
 	CI            bool
 	// Alone waits until no other build runs, and no other build starts until this one ends.
-	Alone bool
+	Alone          bool
+	NoExtra        bool
+	NoProjectLimit bool
 	// RequireLock refuses to run on a lock error. An explicit zero limit still disables slots.
 	RequireLock bool
 	// Inherited is the project of the super-build command that started this one, or empty.
@@ -93,14 +95,16 @@ type Options struct {
 
 // record is the content of a file in use.
 type record struct {
-	Command    string        `json:"command"`
-	Project    string        `json:"project"`              // path of the worktree
-	Repository string        `json:"repository,omitempty"` // absent on versions without line limits
-	Alone      bool          `json:"alone"`
-	Since      time.Time     `json:"since"`
-	CI         bool          `json:"ci"`
-	Limit      time.Duration `json:"limit,omitempty"`
-	Reason     string        `json:"reason,omitempty"`
+	Command        string        `json:"command"`
+	Project        string        `json:"project"`              // path of the worktree
+	Repository     string        `json:"repository,omitempty"` // absent on versions without line limits
+	Alone          bool          `json:"alone"`
+	NoExtra        bool          `json:"no_extra,omitempty"`
+	NoProjectLimit bool          `json:"no_project_limit,omitempty"`
+	Since          time.Time     `json:"since"`
+	CI             bool          `json:"ci"`
+	Limit          time.Duration `json:"limit,omitempty"`
+	Reason         string        `json:"reason,omitempty"`
 	// HeadStart is in the file because every process sorts the line itself, and versions with another
 	// head start wait in the same line. If two of them used their own number for the same CI job, each
 	// could wait for the other.
@@ -115,7 +119,11 @@ func (r record) String() string {
 }
 
 func (r record) use() model.SlotUse {
-	return model.SlotUse{Command: r.Command, Project: filepath.Base(r.Project), PID: r.pid, Since: r.Since.Format(time.RFC3339), CI: r.CI, LimitSec: r.Limit.Seconds(), Reason: cleanReason(r.Reason)}
+	return model.SlotUse{
+		Command: r.Command, Project: filepath.Base(r.Project), PID: r.pid, Since: r.Since.Format(time.RFC3339),
+		CI: r.CI, LimitSec: r.Limit.Seconds(), Reason: cleanReason(r.Reason),
+		NoExtra: r.NoExtra, NoProjectLimit: r.NoProjectLimit,
+	}
 }
 
 // inOrder sorts the line: first come, first served, with a head start for CI jobs.
@@ -266,7 +274,8 @@ func Acquire(ctx context.Context, o Options, command, project string) (*Slot, er
 	start := time.Now()
 	l := line{Options: o, own: record{
 		Command: command, Project: project, Repository: repository(project),
-		Alone: o.Alone, Since: start, CI: o.CI, Limit: o.Turn.Limit, Reason: o.Turn.Reason, pid: os.Getpid(),
+		Alone: o.Alone, NoExtra: o.NoExtra, NoProjectLimit: o.NoProjectLimit,
+		Since: start, CI: o.CI, Limit: o.Turn.Limit, Reason: o.Turn.Reason, pid: os.Getpid(),
 	}}
 	if o.CI {
 		l.own.HeadStart = ciHeadStart
@@ -280,7 +289,7 @@ func Acquire(ctx context.Context, o Options, command, project string) (*Slot, er
 				return nil, nil
 			}
 		}
-		idle := l.ExtraBuilds > 0 && !l.Alone && machineIdle()
+		idle := l.ExtraBuilds > 0 && !l.Alone && !l.NoExtra && machineIdle()
 		slot, err := l.try(ctx, idle)
 		waited := time.Since(start)
 		switch {

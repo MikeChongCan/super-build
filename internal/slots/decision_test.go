@@ -12,6 +12,9 @@ func TestDecide(t *testing.T) {
 	old := record{Project: "old"}
 	alone := record{Repository: "a", Alone: true}
 	ci := record{Repository: "a", CI: true, HeadStart: ciHeadStart}
+	test := record{Repository: "a", NoExtra: true}
+	release := record{Repository: "a", NoProjectLimit: true}
+	both := record{Repository: "a", NoExtra: true, NoProjectLimit: true}
 	normal := Limits{Max: 2, MaxPerProject: 1}
 	quiet := Limits{Max: 1, ExtraBuilds: 2, MaxPerProject: 1}
 	for _, tc := range []struct {
@@ -21,6 +24,22 @@ func TestDecide(t *testing.T) {
 		room             bool
 		want             []decision
 	}{
+		{"no extra while running", []record{test}, []record{b}, quiet, true, []decision{waitCapacity}},
+		{"no extra at front blocks passing", []record{a}, []record{test, b}, quiet, true, []decision{waitCapacity, waitCapacity}},
+		{"no extra waits for normal count", []record{a, b}, []record{test}, quiet, true, []decision{waitCapacity}},
+		{"no extra behind eligible", []record{a}, []record{b, test}, quiet, true, []decision{startNow, waitCapacity}},
+		{"no extra shares normal places", nil, []record{test, b}, normal, true, []decision{startNow, startNow}},
+		{"no extra starts beside normal", []record{b}, []record{test}, normal, true, []decision{startNow}},
+		{"no extra leaves normal capacity", []record{test}, []record{b}, normal, true, []decision{startNow}},
+		{"no extra still capped", []record{a}, []record{test, b}, normal, true, []decision{waitProject, startNow}},
+		{"release stays behind its own project without competition", []record{a}, []record{a, release}, normal, false, []decision{startNow, waitTurn}},
+		{"release keeps position", []record{a}, []record{release, b}, normal, false, []decision{startNow, waitTurn}},
+		{"release counts while running", []record{release}, []record{a, b}, normal, false, []decision{waitProject, startNow}},
+		{"release counts on admission", nil, []record{release, a, b}, normal, false, []decision{startNow, waitProject, startNow}},
+		{"release can use extra", []record{a}, []record{release, b}, quiet, true, []decision{startNow, waitCapacity}},
+		{"release waits its turn", []record{a}, []record{b, release}, normal, true, []decision{startNow, waitTurn}},
+		{"both normal", []record{a}, []record{both, b}, normal, true, []decision{startNow, waitTurn}},
+		{"both full", []record{a}, []record{both, b}, quiet, true, []decision{waitCapacity, waitCapacity}},
 		{"disabled", []record{a}, []record{a, b}, Limits{ExtraBuilds: 1, MaxPerProject: 1}, false, []decision{startNow, startNow}},
 		{"defaults", []record{a}, []record{a, b}, Limits{Max: 2}, true, []decision{startNow, waitTurn}},
 		{"full", []record{a, b}, []record{c}, normal, true, []decision{waitCapacity}},
@@ -71,6 +90,8 @@ func TestMixedLineProgress(t *testing.T) {
 			if rng.IntN(3) != 0 {
 				r.Repository = r.Project
 				r.Alone = exclusive[r.pid]
+				r.NoExtra = rng.IntN(4) == 0
+				r.NoProjectLimit = rng.IntN(4) == 0
 			}
 			line[i] = r
 		}
@@ -81,12 +102,22 @@ func TestMixedLineProgress(t *testing.T) {
 			running[i] = record{Project: "a"}
 			if rng.IntN(4) != 0 {
 				running[i].Repository = string(rune('a' + rng.IntN(3)))
+				running[i].NoExtra = rng.IntN(4) == 0
+				running[i].NoProjectLimit = rng.IntN(4) == 0
 			}
 		}
 		for {
 			want := decide(running, line, limits, room)
 			starts := 0
-			for _, d := range want {
+			blocked := slices.ContainsFunc(running, func(r record) bool { return r.NoExtra })
+			for i, d := range want {
+				blocked = blocked || line[i].NoExtra
+				if line[i].NoProjectLimit && d == waitProject {
+					t.Fatal("exempt ticket deferred")
+				}
+				if d == startNow && len(running) >= limits.Max && blocked {
+					t.Fatal("extra start despite opt-out")
+				}
 				if d == startNow {
 					starts++
 				}

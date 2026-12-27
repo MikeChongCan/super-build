@@ -272,13 +272,15 @@ type SlotsReport struct {
 }
 
 type SlotUse struct {
-	Command  string  `json:"command"`
-	Project  string  `json:"project" jsonschema:"Name of the worktree folder"`
-	PID      int     `json:"pid" jsonschema:"super-build, or the build itself when super-build was killed"`
-	Since    string  `json:"since"`
-	CI       bool    `json:"ci,omitempty"`
-	LimitSec float64 `json:"limit_sec,omitempty" jsonschema:"Longest time in the slot. The time in line does not count"`
-	Reason   string  `json:"reason,omitempty" jsonschema:"Why it needs this time, from --reason"`
+	NoExtra        bool    `json:"no_extra,omitempty" jsonschema:"Requires normal capacity and blocks extra starts while running"`
+	NoProjectLimit bool    `json:"no_project_limit,omitempty" jsonschema:"Exempt from the project limit but counted for other builds"`
+	Command        string  `json:"command"`
+	Project        string  `json:"project" jsonschema:"Name of the worktree folder"`
+	PID            int     `json:"pid" jsonschema:"super-build, or the build itself when super-build was killed"`
+	Since          string  `json:"since"`
+	CI             bool    `json:"ci,omitempty"`
+	LimitSec       float64 `json:"limit_sec,omitempty" jsonschema:"Longest time in the slot. The time in line does not count"`
+	Reason         string  `json:"reason,omitempty" jsonschema:"Why it needs this time, from --reason"`
 }
 
 func (u SlotUse) TurnText() string {

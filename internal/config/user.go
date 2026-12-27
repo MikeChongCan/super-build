@@ -88,6 +88,8 @@ type Settings struct {
 	MaxBuilds      int // builds at the same time; 0: no limit
 	ExtraBuilds    int
 	MaxPerProject  int
+	NoExtra        bool
+	NoProjectLimit bool
 	MaxTurn        time.Duration
 	MaxTurnFromEnv bool
 	SlotsDir       string // the same for all cache folders, because the limit is for the whole Mac
@@ -185,6 +187,8 @@ var EnvInfos = []EnvInfo{
 	envVar("SUPER_BUILD_MAX_PARALLEL", "Overrides [builds] max_parallel", setInt(func(s *Settings) *int { return &s.MaxBuilds })),
 	envVar("SUPER_BUILD_EXTRA_BUILDS", "Overrides [builds] extra_builds", setInt(func(s *Settings) *int { return &s.ExtraBuilds })),
 	envVar("SUPER_BUILD_MAX_PER_PROJECT", "Overrides [builds] max_per_project", setInt(func(s *Settings) *int { return &s.MaxPerProject })),
+	envVar("SUPER_BUILD_NO_EXTRA", "Use a normal place and block extra starts while this build runs", setBool(func(s *Settings) *bool { return &s.NoExtra })),
+	envVar("SUPER_BUILD_NO_PROJECT_LIMIT", "Exempt this build from max_per_project, but count it for other builds", setBool(func(s *Settings) *bool { return &s.NoProjectLimit })),
 	envVar("SUPER_BUILD_MAX_TURN", "Overrides [builds] max_turn", func(s *Settings, v string) error {
 		d, err := ParseDuration(v)
 		if err != nil {

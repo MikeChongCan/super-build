@@ -83,3 +83,16 @@ func TestReports(t *testing.T) {
 		}
 	}
 }
+
+func TestDoctorSlotOptOuts(t *testing.T) {
+	r := model.NewResult("doctor")
+	r.OK = true
+	r.Doctor = &model.DoctorReport{Slots: &model.SlotsReport{
+		Running: []model.SlotUse{{Command: "test", NoExtra: true}},
+		Waiting: []model.SlotUse{{Command: "release", NoProjectLimit: true}},
+	}}
+	got := Text(r)
+	if !strings.Contains(got, "no extra builds") || !strings.Contains(got, "no project limit") {
+		t.Fatal(got)
+	}
+}

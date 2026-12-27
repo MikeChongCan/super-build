@@ -92,6 +92,11 @@ func TestProjectLimitReload(t *testing.T) {
 }
 
 func TestWorktreeCompetition(t *testing.T) {
+	t.Run("ordinary", func(t *testing.T) { worktreeCompetition(t, false) })
+	t.Run("release", func(t *testing.T) { worktreeCompetition(t, true) })
+}
+
+func worktreeCompetition(t *testing.T, release bool) {
 	m := newMac(t)
 	m.vars = append(m.vars, "SUPER_BUILD_MAX_PARALLEL=2", "SUPER_BUILD_MAX_PER_PROJECT=1")
 	for _, name := range []string{"main", "linked"} {
@@ -101,11 +106,27 @@ func TestWorktreeCompetition(t *testing.T) {
 	}
 	m.start("main").builds()
 	m.start("busy").builds()
-	linked := m.start("linked", "CI=1")
+	args := []string{"CI=1"}
+	if release {
+		args = append(args, "SUPER_BUILD_NO_PROJECT_LIMIT=true")
+	}
+	linked := m.start("linked", args...)
 	linked.waits()
 	other := m.start("other")
 	other.waits()
+	if s := m.status(); len(s.Waiting) != 2 || s.Waiting[0].Project != "linked" || s.Waiting[0].NoProjectLimit != release {
+		t.Fatalf("waiting: %+v", s)
+	}
 	m.let("busy")
+	if release {
+		linked.builds()
+		if s := m.status(); len(s.Waiting) != 1 || s.Waiting[0].Project != "other" || len(s.Running) != 2 || !s.Running[1].NoProjectLimit {
+			t.Fatalf("release: %+v", s)
+		}
+		m.let("linked")
+		other.builds()
+		return
+	}
 	other.builds()
 	if m.order() != "main busy other" {
 		t.Fatalf("order %s", m.order())
@@ -115,8 +136,20 @@ func TestWorktreeCompetition(t *testing.T) {
 }
 
 func TestExtraWithRunningProcess(t *testing.T) {
+	t.Run("ordinary", func(t *testing.T) { extraWithRunningProcess(t, false) })
+	t.Run("no extra", func(t *testing.T) { extraWithRunningProcess(t, true) })
+}
+
+func extraWithRunningProcess(t *testing.T, noExtra bool) {
 	m := newMac(t)
-	m.start("a").builds()
+	var args []string
+	if noExtra {
+		args = append(args, "SUPER_BUILD_NO_EXTRA=true")
+	}
+	m.start("a", args...).builds()
+	if s := m.status(); len(s.Running) != 1 || s.Running[0].NoExtra != noExtra {
+		t.Fatalf("running: %+v", s)
+	}
 	// Age the real holder's record without a 90-second sleep. The holder
 	// does not rewrite it after starting the command.
 	holders, err := read(m.dir, slotFiles)
@@ -140,8 +173,15 @@ func TestExtraWithRunningProcess(t *testing.T) {
 	}
 	l.room.since = time.Now().Add(-10 * time.Second)
 	slot, err := l.try(context.Background(), true)
+	if noExtra {
+		if err != nil || slot != nil {
+			t.Fatalf("extra beside protected build: %v %v", slot, err)
+		}
+		l.Max = 2
+		slot, err = l.try(context.Background(), true)
+	}
 	if err != nil || slot == nil {
-		t.Fatalf("no extra slot: %v", err)
+		t.Fatalf("no slot: %v", err)
 	}
 	defer slot.Release()
 	l.leave()

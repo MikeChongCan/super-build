@@ -408,3 +408,18 @@ func TestIsCI(t *testing.T) {
 		}
 	}
 }
+
+func TestBuildOptOuts(t *testing.T) {
+	for _, value := range []string{"", "false", "true", "invalid"} {
+		vars := map[string]string{"SUPER_BUILD_NO_EXTRA": value, "SUPER_BUILD_NO_PROJECT_LIMIT": value}
+		s, err := LoadSettings(environment(t, "", vars))
+		if value == "invalid" {
+			wantCode(t, err, model.CodeUsage, "SUPER_BUILD_NO_")
+			continue
+		}
+		want := value == "true"
+		if err != nil || s.NoExtra != want || s.NoProjectLimit != want {
+			t.Errorf("opt-outs %q got %t %t, %v", value, s.NoExtra, s.NoProjectLimit, err)
+		}
+	}
+}
