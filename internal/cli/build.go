@@ -273,6 +273,8 @@ func (a *app) runSlot(c *cobra.Command, args []string) error {
 		// when deciding whether to continue a loop.
 		signal.Reset(res.Signal)
 		_ = syscall.Kill(os.Getpid(), res.Signal)
+		// Another thread can get the signal, so do not let the normal exit win.
+		time.Sleep(time.Second)
 	}
 	return nil
 }
