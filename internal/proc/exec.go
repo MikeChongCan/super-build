@@ -153,6 +153,16 @@ func Run(ctx context.Context, opts RunOptions) (RunResult, error) {
 	cmd.Stdout = opts.Stdout
 	cmd.Stderr = opts.Stderr
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	// A background group stops on a terminal read. Only lend the child a
+	// terminal we already control, including across the slot helper's exec.
+	if in, ok := opts.Stdin.(*os.File); ok {
+		fd := int(in.Fd())
+		if group, err := unix.IoctlGetInt(fd, unix.TIOCGPGRP); err == nil && group == unix.Getpgrp() {
+			cmd.SysProcAttr.Foreground = true
+			cmd.SysProcAttr.Ctty = fd
+			defer restoreForeground(fd, group)
+		}
+	}
 
 	if err := cmd.Start(); err != nil {
 		return RunResult{
@@ -234,6 +244,18 @@ func Run(ctx context.Context, opts RunOptions) (RunResult, error) {
 	}
 	res.ExitCode = 0
 	return res, nil
+}
+
+func restoreForeground(fd, group int) {
+	// We are now in the background. Without this the kernel can stop us
+	// while we are taking the terminal back.
+	if !signal.Ignored(syscall.SIGTTOU) {
+		signal.Ignore(syscall.SIGTTOU)
+		defer signal.Reset(syscall.SIGTTOU)
+	}
+	if err := unix.IoctlSetPointerInt(fd, unix.TIOCSPGRP, group); err != nil {
+		fmt.Fprintf(os.Stderr, "super-build: restore terminal foreground: %v\n", err)
+	}
 }
 
 func processGroupGone(pgid int) bool {
