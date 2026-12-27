@@ -21,10 +21,20 @@ type strays struct {
 }
 
 // look finds new strays, forgets those that ended, and returns the new ones.
-func (s *strays) look() (added []int) {
-	all, err := processes()
-	if err != nil {
-		return nil // the process group still gets its signals
+func (s *strays) look(reaped bool) []int {
+	all, _ := processes() // A failed snapshot leaves known descendants intact.
+	return s.track(all, reaped)
+}
+
+func (s *strays) track(all []process, reaped bool) (added []int) {
+	// Use the root for this last snapshot only. The system can reuse its PID
+	// while we wait for descendants we already identified.
+	root := s.root
+	if reaped {
+		s.root = 0
+	}
+	if all == nil {
+		return nil
 	}
 	alive := map[int]int64{}
 	family := map[int]bool{}
@@ -32,7 +42,7 @@ func (s *strays) look() (added []int) {
 		if start, ok := s.known[p.pid]; ok && start == p.start {
 			alive[p.pid] = start
 			family[p.pid] = true
-		} else if s.group != 0 && p.group == s.group || p.pid == s.root {
+		} else if (s.group != 0 && p.group == s.group) || (root != 0 && p.pid == root) {
 			family[p.pid] = true
 		}
 	}

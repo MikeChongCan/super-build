@@ -268,9 +268,10 @@ func (a *app) runSlot(c *cobra.Command, args []string) error {
 	a.exitCode = res.ExitCode
 	if res.TimedOut {
 		fmt.Fprintf(a.stderr, "super-build: %s: stopped %q and its children after %s\n", model.CodeTimeout, args[0], timeout)
-	} else if res.Foreground && res.Signal != 0 {
+	} else if res.Signal == syscall.SIGINT || res.Signal == syscall.SIGTERM || res.Signal == syscall.SIGHUP {
 		// A shell distinguishes death by Ctrl-C from an ordinary exit 130
-		// when deciding whether to continue a loop.
+		// when deciding whether to continue a loop. Re-raising a crash signal
+		// instead would make the Go runtime report a crash of super-build.
 		signal.Reset(res.Signal)
 		_ = syscall.Kill(os.Getpid(), res.Signal)
 		// Another thread can get the signal, so do not let the normal exit win.

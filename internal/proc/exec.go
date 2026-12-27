@@ -128,7 +128,6 @@ type RunOptions struct {
 type RunResult struct {
 	ExitCode    int
 	Signal      syscall.Signal
-	Foreground  bool
 	TimedOut    bool
 	Canceled    bool
 	StartFailed bool
@@ -218,11 +217,10 @@ func Run(ctx context.Context, opts RunOptions) (RunResult, error) {
 	}
 
 	res := RunResult{
-		Duration:   time.Since(start),
-		Signal:     signalFromErr(waitErr),
-		Foreground: foreground,
-		TimedOut:   timedOut,
-		Canceled:   canceled,
+		Duration: time.Since(start),
+		Signal:   signalFromErr(waitErr),
+		TimedOut: timedOut,
+		Canceled: canceled,
 	}
 
 	if timedOut {
@@ -262,7 +260,7 @@ func waitForProcessGroupGone(pid int, outside *strays) {
 		sigkillReissueWait,
 		sigkillWaitLogInterval,
 		func(int) bool {
-			outside.look()
+			outside.look(true)
 			return processGroupGone(outside.group) && len(outside.known) == 0
 		},
 		func(int) error {
@@ -315,8 +313,9 @@ func terminateAndWait(child *os.Process, foreground bool, grace time.Duration, w
 		_ = unix.Kill(pid, unix.SIGTERM)
 		_ = unix.Kill(pid, unix.SIGCONT)
 	}
+	reaped := false
 	stopNew := func() {
-		for _, pid := range outside.look() {
+		for _, pid := range outside.look(reaped) {
 			stop(pid)
 		}
 	}
@@ -329,7 +328,6 @@ func terminateAndWait(child *os.Process, foreground bool, grace time.Duration, w
 	}
 	deadline := time.Now().Add(grace)
 	var waitErr error
-	reaped := false
 
 	reapIfReady := func() {
 		if reaped {
@@ -375,7 +373,6 @@ func terminateAndWait(child *os.Process, foreground bool, grace time.Duration, w
 	}
 	if !reaped {
 		waitErr = <-waitCh
-		reaped = true
 	}
 	waitForProcessGroupGone(child.Pid, outside)
 	return waitErr

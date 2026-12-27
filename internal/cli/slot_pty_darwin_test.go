@@ -22,7 +22,7 @@ func TestTimedSlotTerminal(t *testing.T) {
 	t.Setenv("SUPER_BUILD_MAX_PARALLEL", "1")
 	t.Setenv("SUPER_BUILD_KILL_GRACE_MS", "100")
 
-	for _, name := range []string{"read", "alone", "background", "interrupt", "caught", "suspend", "loop", "pipeline", "timeout-tree", "term", "hup"} {
+	for _, name := range []string{"read", "alone", "background", "interrupt", "caught", "suspend", "loop", "loop-null", "pipeline", "timeout-tree", "term", "hup", "trap"} {
 		t.Run(name, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 			defer cancel()
@@ -103,11 +103,12 @@ try:
         wait_for(rb'SHELL_STATUS:0\r?\n')
         if output.count(b'CAUGHT') != 1:
             raise RuntimeError('expected one interrupt')
-    elif case in ('interrupt', 'suspend', 'loop'):
+    elif case in ('interrupt', 'suspend', 'loop', 'loop-null'):
         child = py("import signal,time; signal.signal(signal.SIGINT,signal.SIG_DFL); signal.signal(signal.SIGCONT,lambda *_: print('CHILD_CONTINUED',flush=True)); print('CHILD_READY',flush=True); time.sleep(30)")
         job = slot(child) if case == 'suspend' else slot("sh -c 'echo CHILD_READY; exec sleep 30'")
-        if case == 'loop':
-            inner = 'for i in 1 2; do echo ITERATION:$i; ' + job + '; done; echo LOOP_FINISHED'
+        if case in ('loop', 'loop-null'):
+            redirect = ' </dev/null' if case == 'loop-null' else ''
+            inner = 'for i in 1 2; do echo ITERATION:$i; ' + job + redirect + '; done; echo LOOP_FINISHED'
             job = 'sh -c ' + shlex.quote(inner)
         command(job)
         wait_for(rb'CHILD_READY\r?\n')
@@ -120,7 +121,7 @@ try:
             wait_for(rb'CHILD_CONTINUED\r?\n')
         send('\x03')
         wait_for(rb'SHELL_STATUS:130\r?\n')
-        if case == 'loop' and re.search(rb'(^|\n)(ITERATION:2|LOOP_FINISHED)\r?\n', output):
+        if case in ('loop', 'loop-null') and re.search(rb'(^|\n)(ITERATION:2|LOOP_FINISHED)\r?\n', output):
             raise RuntimeError('interrupt did not stop the loop')
     elif case == 'pipeline':
         command(slot("sh -c 'echo start; sleep 30'", '2s') + " | sh -c 'read x; echo PAGER_READY; read x </dev/tty; echo pager:$x; cat'")
@@ -146,13 +147,18 @@ try:
             time.sleep(0.05)
         if children:
             raise RuntimeError('descendants survived timeout: %r' % children)
-    else:
+    elif case in ('term', 'hup'):
         sig = signal.SIGTERM if case == 'term' else signal.SIGHUP
         code = "import os,signal,time; signal.signal(%d,lambda *_: exit(37)); print('PARENT_PID:%%d' %% os.getppid(),flush=True); time.sleep(30)" % sig
         command(slot(py(code)))
         match = wait_for(rb'PARENT_PID:(\d+)\r?\n')
         os.kill(int(match.group(1)), sig)
         wait_for(rb'SHELL_STATUS:37\r?\n')
+    elif case == 'trap':
+        command(slot("sh -c 'kill -TRAP $$'"))
+        wait_for(rb'SHELL_STATUS:133\r?\n')
+        if re.search(rb'goroutine \d+ \[', output):
+            raise RuntimeError('SIGTRAP produced a Go goroutine dump')
     send('echo CALLER_ALIVE\n')
     wait_for(rb'CALLER_ALIVE\r?\n')
 finally:
