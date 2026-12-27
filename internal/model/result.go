@@ -1,13 +1,16 @@
 package model
 
+import "time"
+
 const (
 	SchemaVersion = 1
 
-	ExitOK       = 0
-	ExitFailure  = 1
-	ExitUsage    = 2
-	ExitLockBusy = 75
-	ExitTimeout  = 124
+	ExitOK        = 0
+	ExitFailure   = 1
+	ExitUsage     = 2
+	ExitLockBusy  = 75
+	ExitTurnLimit = 76
+	ExitTimeout   = 124
 )
 
 // ExitInfo describes one exit code for `super-build schema`.
@@ -23,6 +26,7 @@ var ExitInfos = []ExitInfo{
 	{ExitFailure, "Failure without a code from a child process"},
 	{ExitUsage, "Usage or config error, or an ambiguous target"},
 	{ExitLockBusy, "Busy: another super-build process holds the lock, or no build slot was free in time"},
+	{ExitTurnLimit, "The machine limit for one turn stopped the command"},
 	{ExitTimeout, "Timeout"},
 }
 
@@ -266,11 +270,27 @@ type SlotsReport struct {
 }
 
 type SlotUse struct {
-	Command string `json:"command"`
-	Project string `json:"project" jsonschema:"Name of the worktree folder"`
-	PID     int    `json:"pid" jsonschema:"super-build, or the build itself when super-build was killed"`
-	Since   string `json:"since"`
-	CI      bool   `json:"ci,omitempty"`
+	Command  string  `json:"command"`
+	Project  string  `json:"project" jsonschema:"Name of the worktree folder"`
+	PID      int     `json:"pid" jsonschema:"super-build, or the build itself when super-build was killed"`
+	Since    string  `json:"since"`
+	CI       bool    `json:"ci,omitempty"`
+	LimitSec float64 `json:"limit_sec,omitempty" jsonschema:"Longest time in the slot. The time in line does not count"`
+	Reason   string  `json:"reason,omitempty" jsonschema:"Why it needs this time, from --reason"`
+}
+
+func (u SlotUse) TurnText() string {
+	detail := u.Reason
+	if u.LimitSec > 0 {
+		if detail != "" {
+			detail = ": " + detail
+		}
+		detail = "limit " + time.Duration(u.LimitSec*float64(time.Second)).String() + detail
+	}
+	if detail == "" {
+		return ""
+	}
+	return " (" + detail + ")"
 }
 
 type SimulatorInfo struct {

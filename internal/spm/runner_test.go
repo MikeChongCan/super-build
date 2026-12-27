@@ -137,6 +137,7 @@ esac`)
 	if r.ErrorCode != model.CodeBuildFailed || r.ExitCode != 17 || len(r.Errors) != 1 || r.Errors[0].File != "Packages/One/A.swift" {
 		t.Errorf("error: %+v", r)
 	}
+	env.Settings.MaxBuilds, env.Settings.SlotsDir, env.Settings.MaxTurn = 1, t.TempDir(), time.Minute
 	env.Project.SPM.Timeouts = map[string]string{"One": "300ms"}
 	r = run(env, RunRequest{Action: "test", Package: "One", Filter: "Hang"})
 	if r.ErrorCode != model.CodeTimeout || r.ExitCode != model.ExitTimeout {
@@ -437,4 +438,56 @@ func TestCacheUnitLock(t *testing.T) {
 			t.Errorf("expected wait to succeed, got %+v", r)
 		}
 	})
+}
+
+func TestTurnLimitKeepsPartialResults(t *testing.T) {
+	env := newEnv(t, `trap 'exit 65' TERM
+echo "App.swift:3:4: error: broken"
+echo "✘ Test a() recorded an issue at A.swift:1:2: no file"
+echo "✘ Test a() failed after 0.1 seconds with 1 issue."
+sleep 30 & wait`)
+	s := &env.Settings
+	s.MaxBuilds, s.SlotsDir, s.MaxTurn = 1, t.TempDir(), 400*time.Millisecond
+	req := RunRequest{Action: "test", Package: "One"}
+	r := run(env, req)
+	if r.OK || r.ErrorCode != model.CodeTurnLimit || r.ExitCode != 76 || len(r.FailingTests) != 1 || len(r.Errors) != 1 || len(r.NextSteps) != 2 {
+		t.Fatalf("machine limit: %+v", r)
+	}
+	req.Timeout, req.Reason = 500*time.Millisecond, "all tests"
+	r = run(env, req)
+	if r.OK || r.ErrorCode != model.CodeTimeout || r.ExitCode != 124 {
+		t.Fatalf("explicit timeout: %+v", r)
+	}
+	req.DryRun, req.Reason = true, ""
+	if r := run(env, req); !r.OK {
+		t.Fatalf("dry run: %+v", r)
+	}
+}
+
+func TestMaxTurnCapsTheProjectLimit(t *testing.T) {
+	env := newEnv(t, "sleep 30 & wait")
+	env.Settings.MaxBuilds, env.Settings.SlotsDir = 1, t.TempDir()
+	for _, tc := range []struct {
+		name, project string
+		maxTurn       time.Duration
+		code          model.ErrorCode
+		line          string
+	}{
+		{"longer project limit is cut", "2500s", 300 * time.Millisecond, model.CodeTurnLimit,
+			`[builds] max_turn limits this run to 300ms instead of 41m40s. For more time use --timeout 2500s --reason`},
+		{"shorter project limit stays", "300ms", time.Minute, model.CodeTimeout, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			env.Settings.MaxTurn = tc.maxTurn
+			env.Project.SPM.Timeouts = map[string]string{"One": tc.project}
+			var progress strings.Builder
+			r := Execute(context.Background(), env, RunRequest{Action: "test", Package: "One"}, &progress)
+			if r.ErrorCode != tc.code {
+				t.Errorf("%+v", r)
+			}
+			if got := progress.String(); !strings.Contains(got, tc.line) || (tc.line == "" && strings.Contains(got, "max_turn")) {
+				t.Errorf("progress: %s", got)
+			}
+		})
+	}
 }

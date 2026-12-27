@@ -264,6 +264,18 @@ func TestDocumentedCommands(t *testing.T) {
 	}
 }
 
+func TestMaxTurnSchema(t *testing.T) {
+	_, out, _ := execute(false, "schema")
+	var d Description
+	if err := json.Unmarshal([]byte(out), &d); err != nil {
+		t.Fatal(err)
+	}
+	choices := d.UserConfig.Properties["builds"].Properties["max_turn"].OneOf
+	if len(choices) != 2 || choices[0].Type != "string" || choices[1].Type != "integer" || choices[1].Minimum == nil || *choices[1].Minimum != 0 || choices[1].Maximum == nil || *choices[1].Maximum != 9223372036 {
+		t.Errorf("max_turn schema choices = %+v", choices)
+	}
+}
+
 // schema prints what the code really has.
 func TestSchema(t *testing.T) {
 	_, out, _ := execute(false, "schema")
@@ -307,7 +319,12 @@ func TestSchema(t *testing.T) {
 			t.Errorf("%s is missing in its schema", key)
 		}
 	}
-	if len(d.ExitCodes) != 5 {
+	for _, key := range []string{`"--reason"`, `"max_turn"`, `"SUPER_BUILD_MAX_TURN"`, `"limit_sec"`, `"turn_limit"`} {
+		if !strings.Contains(out, key) {
+			t.Errorf("schema missing %s", key)
+		}
+	}
+	if len(d.ExitCodes) != 6 || !slices.ContainsFunc(d.ExitCodes, func(info model.ExitInfo) bool { return info.Code == 76 }) {
 		t.Errorf("exit codes: %+v", d.ExitCodes)
 	}
 

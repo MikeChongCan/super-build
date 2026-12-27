@@ -67,6 +67,7 @@ func fakeCLI(t *testing.T) string {
 *PROGRESS*) sleep 0.4 ;;
 *WAIT*) echo "super-build: waiting for a build slot: place 1" >&2; echo "other text" >&2; exec sleep 30 ;;
 *CRASH*) echo "panic: broken" >&2; exit 3 ;;
+*TURN_LIMIT*) echo '{"schema_version":1,"ok":false,"exit_code":76,"error_code":"turn_limit","message":"turn_limit: stopped after 30m0s. The command did not finish."}'; exit 76 ;;
 *FAIL*) echo '{"schema_version":1,"ok":false,"exit_code":65,"error_code":"build_failed","message":"no","operation":"xcode_build"}'; exit 65 ;;
 esac
 echo '{"schema_version":1,"ok":true,"exit_code":0,"operation":"xcode_build"}'
@@ -167,11 +168,11 @@ func TestToolArgumentsAreCLIFlags(t *testing.T) {
 		}
 		return out
 	}
-	build := with(target, map[string]any{"dry_run": true, "cache_remarks": true, "timeout_sec": 5})
+	build := with(target, map[string]any{"dry_run": true, "cache_remarks": true, "timeout_sec": 5, "reason": "large test run"})
 	test := with(build, map[string]any{"only_testing": []string{"A/B"}, "skip_testing": []string{"A/C"}})
 	spm := map[string]any{
 		"repo_root": "/r", "package": "P", "package_path": "p", "triple": "t", "build_system": "native", "jobs": 2,
-		"dry_run": true, "extra_args": []string{"-v"}, "timeout_sec": 5,
+		"dry_run": true, "extra_args": []string{"-v"}, "timeout_sec": 5, "reason": "large test run",
 	}
 	args := map[string]map[string]any{
 		"xcode_build": build, "xcode_clean": build, "xcode_test": test, "xcode_build_for_testing": test,
@@ -208,6 +209,9 @@ func TestToolArgumentsAreCLIFlags(t *testing.T) {
 		line := slices.Insert(slices.Clone(argv), words, "--help")
 		if code := cli.Execute(context.Background(), line, &out, io.Discard, cli.Options{}); code != 0 {
 			t.Errorf("%s: the CLI refuses %q: %s", tool.name, argv, out.String())
+		}
+		if _, hasReason := args[tool.name]["reason"]; hasReason && !slices.Contains(argv, "--reason=large test run") {
+			t.Errorf("%s did not pass reason: %q", tool.name, argv)
 		}
 		if want := min(len(args[tool.name]), 1); words < 2+want {
 			t.Errorf("%s: %q", tool.name, argv)
@@ -333,6 +337,24 @@ func TestJobs(t *testing.T) {
 	c.call("job_start", jobStartInput{Tool: "xcode_build", Args: scheme("SLOW")}, &job)
 	if c.call("job_cancel", jobIDInput{job.JobID}, &job) || job.State != model.JobCancelled {
 		t.Errorf("cancel: %+v", job)
+	}
+}
+
+func TestTurnLimitResultIsPreserved(t *testing.T) {
+	c := connect(t, Options{ExecPath: fakeCLI(t)}, nil)
+	var r model.Result
+	if !c.call("xcode_build", scheme("TURN_LIMIT"), &r) || r.ErrorCode != model.CodeTurnLimit || r.ExitCode != model.ExitTurnLimit {
+		t.Errorf("sync result: %+v", r)
+	}
+
+	var job model.JobSnapshot
+	c.call("job_start", jobStartInput{Tool: "xcode_build", Args: scheme("TURN_LIMIT")}, &job)
+	for deadline := time.Now().Add(10 * time.Second); (job.State == model.JobRunning || job.State == "") && time.Now().Before(deadline); {
+		time.Sleep(5 * time.Millisecond)
+		c.call("job_status", jobIDInput{job.JobID}, &job)
+	}
+	if job.State != model.JobFailed || job.Result == nil || job.Result.ErrorCode != model.CodeTurnLimit || job.Result.ExitCode != model.ExitTurnLimit {
+		t.Errorf("job result: %+v", job)
 	}
 }
 

@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -31,8 +32,14 @@ type UserSPM struct {
 	BuildDir *string `toml:"build_dir" json:"build_dir,omitempty" jsonschema:"Where SwiftPM writes build files: package (default, <package>/.build) or cache (managed cache folder)"`
 }
 
+const MaxTurnSeconds = int64(math.MaxInt64 / time.Second)
+
+// A named type lets the schema describe both TOML representations of max_turn.
+type MaxTurnValue any
+
 type UserBuilds struct {
-	MaxParallel *int `toml:"max_parallel" json:"max_parallel,omitempty" jsonschema:"Builds and tests at the same time on this Mac. The others wait. Default: one for every 8 cores and 16 GB of memory, at least 1. 0 = no limit"`
+	MaxParallel *int         `toml:"max_parallel" json:"max_parallel,omitempty" jsonschema:"Builds and tests at the same time on this Mac. The others wait. Default: one for every 8 cores and 16 GB of memory, at least 1. 0 = no limit"`
+	MaxTurn     MaxTurnValue `toml:"max_turn" json:"max_turn,omitempty" jsonschema:"Longest turn of a local build without --reason, as a duration string or whole seconds. Default: no limit. 0 = no limit"`
 }
 
 type UserCache struct {
@@ -76,10 +83,12 @@ type Settings struct {
 	SkipPluginValidation bool
 	SPMBuildDir          string // package or cache
 
-	MaxBuilds int    // builds at the same time; 0: no limit
-	SlotsDir  string // the same for all cache folders, because the limit is for the whole Mac
-	SlotOwner string // set by the super-build command that started this one
-	CI        bool
+	MaxBuilds      int // builds at the same time; 0: no limit
+	MaxTurn        time.Duration
+	MaxTurnFromEnv bool
+	SlotsDir       string // the same for all cache folders, because the limit is for the whole Mac
+	SlotOwner      string // set by the super-build command that started this one
+	CI             bool
 
 	DeveloperDir   string // DEVELOPER_DIR or SUPER_BUILD_XCODE_DEVELOPER_DIR
 	XcodeSearchDir string
@@ -170,6 +179,15 @@ var EnvInfos = []EnvInfo{
 		return nil
 	}),
 	envVar("SUPER_BUILD_MAX_PARALLEL", "Overrides [builds] max_parallel", setInt(func(s *Settings) *int { return &s.MaxBuilds })),
+	envVar("SUPER_BUILD_MAX_TURN", "Overrides [builds] max_turn", func(s *Settings, v string) error {
+		d, err := ParseDuration(v)
+		if err != nil {
+			return err
+		}
+		s.MaxTurn = d
+		s.MaxTurnFromEnv = true
+		return nil
+	}),
 	pathVar("SUPER_BUILD_SLOTS_DIR", "Folder for the build slots. Only builds with the same folder share a limit. Default ~/Library/Application Support/super-build/slots", func(s *Settings) *string { return &s.SlotsDir }),
 	envVar("SUPER_BUILD_SLOT", "super-build sets it for its child processes, so that a build inside a build does not wait for itself. Do not set it", func(s *Settings, v string) error { s.SlotOwner = v; return nil }),
 	pathVar("SUPER_BUILD_XCODE_DEVELOPER_DIR", "Contents/Developer folder of the Xcode to use", func(s *Settings) *string { return &s.DeveloperDir }),
@@ -267,6 +285,22 @@ func LoadSettings(getenv func(string) string) (Settings, error) {
 			return s, model.Errorf(model.CodeConfig, "%s: %s must be 0 or more", path, v.key).Steps("Edit " + path)
 		}
 		*v.to = *v.from
+	}
+	switch v := u.Builds.MaxTurn.(type) {
+	case nil:
+	case string:
+		d, err := ParseDuration(v)
+		if err != nil {
+			return s, model.Errorf(model.CodeConfig, "%s: [builds] max_turn: %v", path, err).Steps("Edit " + path)
+		}
+		s.MaxTurn = d
+	case int64:
+		if v < 0 || v > MaxTurnSeconds {
+			return s, model.Errorf(model.CodeConfig, "%s: [builds] max_turn must be between 0 and %d seconds", path, MaxTurnSeconds).Steps("Edit " + path)
+		}
+		s.MaxTurn = time.Duration(v) * time.Second
+	default:
+		return s, model.Errorf(model.CodeConfig, "%s: [builds] max_turn must be a duration string or a whole number of seconds", path).Steps("Edit " + path)
 	}
 	if u.Trust.SkipMacroValidation != nil {
 		s.SkipMacroValidation = *u.Trust.SkipMacroValidation

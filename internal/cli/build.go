@@ -83,7 +83,7 @@ func (a *app) xcodeAction(action, short string) *cobra.Command {
 		Use: action + " [-- xcodebuild arguments]", Short: short, Args: onlyAfterDash,
 		RunE: a.work(operation, func(c *cobra.Command, args []string) (*model.Result, error) {
 			var err error
-			if req.Timeout, err = a.runTimeout(c); err != nil {
+			if req.Timeout, err = a.duration("--timeout", a.timeout); err != nil {
 				return nil, err
 			}
 			if req.WaitTimeout, err = a.duration("--wait-timeout", a.waitTimeout); err != nil {
@@ -102,6 +102,7 @@ func (a *app) xcodeAction(action, short string) *cobra.Command {
 			}
 			req.ExtraArgs = args
 			req.Alone = a.alone
+			req.TimeoutSet, req.Reason = c.Flags().Changed("timeout"), a.reason
 			env, err := a.env()
 			if err != nil {
 				return nil, err
@@ -146,7 +147,7 @@ func (a *app) spmCmd() *cobra.Command {
 			Use: action + " [-- swift arguments]", Short: "Run swift " + action + " for one package", Args: onlyAfterDash,
 			RunE: a.work("spm_"+action, func(c *cobra.Command, args []string) (*model.Result, error) {
 				var err error
-				if req.Timeout, err = a.timeoutFlag(c); err != nil {
+				if req.Timeout, err = a.duration("--timeout", a.timeout); err != nil {
 					return nil, err
 				}
 				if req.WaitTimeout, err = a.duration("--wait-timeout", a.waitTimeout); err != nil {
@@ -154,6 +155,7 @@ func (a *app) spmCmd() *cobra.Command {
 				}
 				req.ExtraArgs = args
 				req.Alone = a.alone
+				req.TimeoutSet, req.Reason = c.Flags().Changed("timeout"), a.reason
 				env, err := a.env()
 				if err != nil {
 					return nil, err
@@ -180,32 +182,15 @@ func (a *app) spmCmd() *cobra.Command {
 	return cmd
 }
 
-func (a *app) runTimeout(c *cobra.Command) (time.Duration, error) {
-	d, err := a.timeoutFlag(c)
-	if err == nil && a.alone && d == 0 {
-		return slots.AloneTimeout(0, a.stderr), nil
-	}
-	return d, err
-}
-
-func (a *app) timeoutFlag(c *cobra.Command) (time.Duration, error) {
-	d, err := a.duration("--timeout", a.timeout)
-	if err == nil && a.alone && d == 0 && c.Flags().Changed("timeout") {
-		return 0, model.Errorf(model.CodeUsage, "--alone requires a positive --timeout").
-			Steps("Omit --timeout for the default limit or use --timeout 45m")
-	}
-	return d, err
-}
-
 // slotCmd runs a build that does not use super-build inside the same limit.
 func (a *app) slotCmd() *cobra.Command {
 	return &cobra.Command{
 		Use: "slot -- COMMAND [arguments]", Short: "Wait for a build slot, then run any command in it",
 		Long: `Wait for a build slot, then run any command in it, for example a script that calls xcodebuild.
 
-Without a time limit the command replaces super-build. With --timeout or --alone,
+Without a time limit the command replaces super-build. With a time limit,
 super-build forwards input, output and signals and returns the command's exit code.
-On timeout it stops the command and its children and exits with 124.
+It stops the command and its children at the limit. A machine turn limit exits with 76. Other timeouts exit with 124.
 A super-build command in the script uses the same slot.`,
 		RunE: a.work("slot", func(c *cobra.Command, args []string) (*model.Result, error) {
 			return nil, a.runSlot(c, args)
@@ -218,7 +203,7 @@ func (a *app) runSlot(c *cobra.Command, args []string) error {
 		return model.Errorf(model.CodeUsage, "slot needs a command after --").
 			Steps("super-build slot -- ./build.sh")
 	}
-	timeout, err := a.runTimeout(c)
+	timeout, err := a.duration("--timeout", a.timeout)
 	if err != nil {
 		return err
 	}
@@ -230,6 +215,12 @@ func (a *app) runSlot(c *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
+	turn, err := slots.DecideTurn(&env.Settings, slots.TurnInput{Timeout: timeout, TimeoutSet: c.Flags().Changed("timeout"), Alone: a.alone, Reason: a.reason})
+	if err != nil {
+		return err
+	}
+	turn.Announce(a.stderr)
+	timeout = turn.Limit
 	if timeout > 0 {
 		// The slot helper replaces itself, so it cannot return a CLI usage error.
 		if _, err := exec.LookPath(args[0]); err != nil {
@@ -237,8 +228,8 @@ func (a *app) runSlot(c *cobra.Command, args []string) error {
 		}
 	}
 	env.WarnSettings(a.stderr)
-	opts := env.SlotOptions(limit, a.alone, a.stderr)
-	opts.RequireLock = timeout > 0
+	opts := env.SlotOptions(limit, a.alone, turn, a.stderr)
+	opts.RequireLock = a.alone || (timeout > 0 && !turn.MachineLimit)
 	slot, err := slots.Acquire(c.Context(), opts, "slot "+filepath.Base(args[0]), env.RepoRoot)
 	if err != nil {
 		return err
@@ -267,7 +258,15 @@ func (a *app) runSlot(c *cobra.Command, args []string) error {
 	}
 	a.exitCode = res.ExitCode
 	if res.TimedOut {
-		fmt.Fprintf(a.stderr, "super-build: %s: stopped %q and its children after %s\n", model.CodeTimeout, args[0], timeout)
+		e := turn.TimeoutError(fmt.Sprintf("stopped %q and its children after %s", args[0], timeout))
+		if e.Code == model.CodeTurnLimit {
+			a.exitCode = model.ExitTurnLimit
+		}
+		// Only stderr: stdout belongs to the command, and a script may read it.
+		fmt.Fprintf(a.stderr, "super-build: %s: %s\n", e.Code, e.Message)
+		for _, step := range e.NextSteps {
+			fmt.Fprintf(a.stderr, "super-build: next: %s\n", step)
+		}
 	} else if res.Signal == syscall.SIGINT || res.Signal == syscall.SIGTERM || res.Signal == syscall.SIGHUP {
 		// A shell distinguishes death by Ctrl-C from an ordinary exit 130
 		// when deciding whether to continue a loop. Re-raising a crash signal

@@ -463,6 +463,47 @@ func TestAppPathAndRun(t *testing.T) {
 	wantError(t, r, model.CodeRunFailed, model.ExitFailure)
 }
 
+func TestRunLaunchDeadline(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		alone       bool
+		timeout     time.Duration
+		wantTimeout time.Duration
+	}{
+		{name: "machine limit only"},
+		{name: "alone with machine limit", alone: true, wantTimeout: slots.DefaultAloneTimeout},
+		{name: "explicit timeout", timeout: 20 * time.Minute, wantTimeout: 20 * time.Minute},
+		{name: "alone with explicit timeout", alone: true, timeout: 20 * time.Minute, wantTimeout: 20 * time.Minute},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFixture(t, "exit 0")
+			f.env.Settings.MaxBuilds, f.env.Settings.SlotsDir, f.env.Settings.MaxTurn = 1, t.TempDir(), 10*time.Minute
+			write(t, filepath.Join(f.tmp, "products", "App.app", "x"), "")
+			var called bool
+			req := RunRequest{
+				Action: "run", TargetRequest: TargetRequest{Platform: config.PlatformMacOS},
+				Alone: tc.alone, Timeout: tc.timeout, TimeoutSet: tc.timeout > 0, Reason: "complete run",
+				Launcher: func(ctx context.Context, _ LaunchRequest) (*model.RunInfo, error) {
+					called = true
+					deadline, ok := ctx.Deadline()
+					if tc.wantTimeout == 0 {
+						if ok {
+							t.Errorf("machine limit reached launch: %v", deadline)
+						}
+					} else if remaining := time.Until(deadline); !ok || remaining > tc.wantTimeout || remaining < tc.wantTimeout-time.Minute {
+						t.Errorf("launch deadline: %v, present %v; want about %v", remaining, ok, tc.wantTimeout)
+					}
+					return &model.RunInfo{}, nil
+				},
+			}
+			r := Execute(context.Background(), f.env, req, io.Discard)
+			if !r.OK || !called {
+				t.Fatalf("result %+v; launcher called: %v", r, called)
+			}
+		})
+	}
+}
+
 // Two builds of different worktrees hold the compilation cache at the same time, and the cleanup
 // cannot take it from them.
 func TestBuildHoldsTheSharedCache(t *testing.T) {
@@ -584,6 +625,61 @@ func TestActionsWithASlot(t *testing.T) {
 	for _, action := range Actions {
 		if got := (RunRequest{Action: action}).needsSlot(); got != want[action] {
 			t.Errorf("%s: %v", action, got)
+		}
+	}
+}
+
+func TestTurnLimitKeepsPartialResults(t *testing.T) {
+	f := newFixture(t, `trap 'exit 65' TERM
+echo "App.swift:3:4: error: broken"
+echo "✘ Test a() recorded an issue at A.swift:1:2: no file"
+echo "✘ Test a() failed after 0.1 seconds with 1 issue."
+sleep 30 & wait`)
+	s := &f.env.Settings
+	s.MaxBuilds, s.SlotsDir, s.MaxTurn = 1, t.TempDir(), 400*time.Millisecond
+	req := RunRequest{Action: "test"}
+	r := f.run(req)
+	if r.OK || r.ErrorCode != model.CodeTurnLimit || r.ExitCode != 76 || len(r.FailingTests) != 1 || len(r.Errors) != 1 || len(r.NextSteps) != 2 {
+		t.Fatalf("machine limit: %+v", r)
+	}
+	req.Timeout, req.Reason = 500*time.Millisecond, "all tests"
+	r = f.run(req)
+	if r.OK || r.ErrorCode != model.CodeTimeout || r.ExitCode != 124 {
+		t.Fatalf("explicit timeout: %+v", r)
+	}
+	req.DryRun, req.Reason = true, ""
+	if r := f.run(req); !r.OK {
+		t.Fatalf("dry run: %+v", r)
+	}
+}
+
+func TestTurnLimitSkipsActionsWithoutSlots(t *testing.T) {
+	f := newFixture(t, "exit 0")
+	f.env.Settings.MaxBuilds, f.env.Settings.MaxTurn = 1, time.Millisecond
+	write(t, filepath.Join(f.tmp, "products", "App.app", "x"), "")
+	for _, action := range []string{"clean", "app-path", "build"} {
+		var progress strings.Builder
+		req := RunRequest{Action: action, DryRun: action == "build", Timeout: time.Minute, TargetRequest: TargetRequest{Platform: "macos"}}
+		r := Execute(context.Background(), f.env, req, &progress)
+		if !r.OK || strings.Contains(progress.String(), "max_turn") {
+			t.Errorf("%s: %+v, progress %s", action, r, progress.String())
+		}
+	}
+}
+
+func TestCurrentMaxKeepsLastValidParallelLimit(t *testing.T) {
+	for _, e := range config.EnvInfos {
+		t.Setenv(e.Name, "")
+	}
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	read := currentMax(1)
+	for _, tc := range []struct {
+		turn           string
+		parallel, want int
+	}{{"30m", 2, 2}, {"bad", 3, 2}, {"0", 4, 4}} {
+		write(t, config.UserFile(os.Getenv), fmt.Sprintf("[builds]\nmax_parallel = %d\nmax_turn = %q", tc.parallel, tc.turn))
+		if got := read(); got != tc.want {
+			t.Errorf("max_turn %s: got %d, want %d", tc.turn, got, tc.want)
 		}
 	}
 }

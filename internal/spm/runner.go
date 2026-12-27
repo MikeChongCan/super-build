@@ -34,6 +34,8 @@ type RunRequest struct {
 	BuildSystem string
 	Jobs        int
 	Timeout     time.Duration // for the work, without the time in the line for a slot
+	TimeoutSet  bool
+	Reason      string
 	WaitTimeout time.Duration // for the line; 0: no limit
 	Alone       bool          // no other build runs at the same time
 	ExtraArgs   []string
@@ -143,13 +145,6 @@ func execute(ctx context.Context, env *xcode.Env, req RunRequest, progress io.Wr
 	}
 
 	argv := append([]string{"xcrun", "swift", req.Action}, arguments(req, scratchPath)...)
-	timeout := req.Timeout
-	if timeout == 0 && req.Action == "test" {
-		timeout = env.Project.SPM.Timeout(name)
-	}
-	if req.Alone && req.Timeout == 0 {
-		timeout = slots.AloneTimeout(timeout, progress)
-	}
 	res.Target = &model.TargetInfo{Package: name, Platform: "macos", XcodeVersion: sel.Version, DeveloperDir: sel.DeveloperDir}
 	res.Paths = &model.PathsInfo{RepoRoot: env.RepoRoot, ScratchPath: scratchPath}
 	if req.DryRun {
@@ -164,6 +159,16 @@ func execute(ctx context.Context, env *xcode.Env, req RunRequest, progress io.Wr
 		res.OK = true
 		return nil
 	}
+
+	var projectLimit time.Duration
+	if req.Action == "test" {
+		projectLimit = env.Project.SPM.Timeout(name)
+	}
+	turn, err := slots.DecideTurn(&env.Settings, slots.TurnInput{Timeout: req.Timeout, TimeoutSet: req.TimeoutSet, Reason: req.Reason, Alone: req.Alone, ProjectLimit: projectLimit})
+	if err != nil {
+		return err
+	}
+	turn.Announce(progress)
 
 	// Before the slot: a second build of this package fails now, and not after a long time in line.
 	if useCache {
@@ -184,7 +189,7 @@ func execute(ctx context.Context, env *xcode.Env, req RunRequest, progress io.Wr
 	}
 
 	waiting := time.Now()
-	slot, err := env.TakeSlot(ctx, "spm "+req.Action, req.WaitTimeout, req.Alone, progress)
+	slot, err := env.TakeSlot(ctx, "spm "+req.Action, req.WaitTimeout, req.Alone, turn, progress)
 	if err != nil {
 		res.Timing.WaitedMS = time.Since(waiting).Milliseconds()
 		return err
@@ -193,7 +198,7 @@ func execute(ctx context.Context, env *xcode.Env, req RunRequest, progress io.Wr
 	if slot != nil {
 		res.Timing.WaitedMS = slot.Waited.Milliseconds()
 	}
-	ctx, cancel := xcode.WithTimeLimit(ctx, "swift "+req.Action, timeout)
+	ctx, cancel := turn.WithTimeLimit(ctx, "swift "+req.Action)
 	defer cancel()
 
 	if useCache {

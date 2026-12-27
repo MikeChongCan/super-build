@@ -58,6 +58,8 @@ type RunRequest struct {
 	DryRun        bool
 	ExtraArgs     []string
 	Timeout       time.Duration // for the work, without the time in the line for a slot
+	TimeoutSet    bool
+	Reason        string
 	WaitTimeout   time.Duration // for the line; 0: no limit
 	Alone         bool          // no other build runs at the same time
 
@@ -135,15 +137,6 @@ func Execute(ctx context.Context, env *Env, req RunRequest, progress io.Writer) 
 	return r.res
 }
 
-// WithTimeLimit returns a context for a complete command. One limit covers all child processes.
-// Zero means no limit.
-func WithTimeLimit(ctx context.Context, what string, limit time.Duration) (context.Context, context.CancelFunc) {
-	if limit == 0 {
-		return ctx, func() {}
-	}
-	return context.WithTimeoutCause(ctx, limit, model.Errorf(model.CodeTimeout, "%s was stopped after %s", what, limit))
-}
-
 // limitOr returns the timeout error when the time limit ended, else err.
 func limitOr(ctx context.Context, err error) error {
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
@@ -171,7 +164,25 @@ func (r *run) execute(ctx context.Context, start time.Time) error {
 	if err := r.req.validate(); err != nil {
 		return err
 	}
-	limited, cancel := r.limit(ctx)
+	turn := slots.Turn{Limit: r.req.Timeout}
+	if r.req.needsSlot() && !r.req.DryRun {
+		var err error
+		turn, err = slots.DecideTurn(&r.env.Settings, slots.TurnInput{Timeout: r.req.Timeout, TimeoutSet: r.req.TimeoutSet, Reason: r.req.Reason, Alone: r.req.Alone})
+		if err != nil {
+			return err
+		}
+		turn.Announce(r.progress)
+	}
+	// Preparation and launch take no slot. Only the command's own limit applies there.
+	command := turn
+	if turn.MachineLimit {
+		command = slots.Turn{}
+		if r.req.Alone {
+			command.Limit = slots.DefaultAloneTimeout
+		}
+	}
+	what := "xcode " + r.req.Action
+	limited, cancel := command.WithTimeLimit(ctx, what)
 	defer cancel()
 	if err := r.prepare(limited); err != nil {
 		return err
@@ -194,7 +205,7 @@ func (r *run) execute(ctx context.Context, start time.Time) error {
 	}
 	if r.req.needsSlot() {
 		waiting := time.Now()
-		r.slot, err = r.env.TakeSlot(ctx, "xcode "+r.req.Action, r.req.WaitTimeout, r.req.Alone, r.progress)
+		r.slot, err = r.env.TakeSlot(ctx, what, r.req.WaitTimeout, r.req.Alone, turn, r.progress)
 		if err != nil {
 			r.res.Timing.WaitedMS = time.Since(waiting).Milliseconds()
 			return err
@@ -204,14 +215,15 @@ func (r *run) execute(ctx context.Context, start time.Time) error {
 			r.res.Timing.WaitedMS = r.slot.Waited.Milliseconds()
 		}
 		r.childEnv = append(r.childEnv, r.slot.Env()...)
-		limited, cancel = r.limit(ctx) // the time limit starts here
+		limited, cancel = command.WithTimeLimit(ctx, what) // exclude the wait in line
 		defer cancel()
 	}
-	return r.build(limited, start)
-}
-
-func (r *run) limit(ctx context.Context) (context.Context, context.CancelFunc) {
-	return WithTimeLimit(ctx, "xcode "+r.req.Action, r.req.Timeout)
+	buildCtx := limited
+	if turn.MachineLimit {
+		buildCtx, cancel = turn.WithTimeLimit(limited, what)
+		defer cancel()
+	}
+	return r.build(buildCtx, limited, start)
 }
 
 // prepare finds the Xcode, the target and all paths. It changes nothing except the platform record.
@@ -527,7 +539,7 @@ func (r *run) say(format string, args ...any) {
 
 // build does the real work. The caller holds the lock on DerivedData. The order is important: the
 // cleanup comes before the shared locks, because it cannot delete what this process holds.
-func (r *run) build(ctx context.Context, start time.Time) error {
+func (r *run) build(ctx, launchCtx context.Context, start time.Time) error {
 	store := r.env.Store
 	// After the build, so that both do not use the disk at the same time.
 	defer r.cleanLater()
@@ -606,7 +618,7 @@ func (r *run) build(ctx context.Context, start time.Time) error {
 	}
 	if r.req.Action == "run" {
 		r.slot.Release() // an app that only runs needs no slot
-		return r.launch(ctx)
+		return r.launch(launchCtx)
 	}
 	return nil
 }

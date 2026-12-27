@@ -1,0 +1,74 @@
+{
+  "schema_version": 1,
+  "ok": false,
+  "exit_code": 1,
+  "operation": "parse_fixture",
+  "cache": {
+    "remarks_enabled": false,
+    "hits": 0,
+    "misses": 0,
+    "hit_rate_pct": null
+  },
+  "summary": {
+    "error_count": 0,
+    "warning_count": 0,
+    "tests_total": 8,
+    "tests_passed": 3,
+    "tests_failed": 3,
+    "tests_skipped": 2,
+    "errors_omitted": 0,
+    "warnings_omitted": 0,
+    "failing_tests_omitted": 0
+  },
+  "failing_tests": [
+    {
+      "name": "fails()",
+      "framework": "swift_testing",
+      "file": "SampleTests.swift",
+      "raw_file": "SampleTests.swift",
+      "line": 5,
+      "duration_ms": 1,
+      "message": "Expectation failed: 1 == 2"
+    },
+    {
+      "name": "hasInputs(x:)",
+      "framework": "swift_testing",
+      "file": "SampleTests.swift",
+      "raw_file": "SampleTests.swift",
+      "line": 9,
+      "duration_ms": 1,
+      "message": "Expectation failed: x == 1"
+    },
+    {
+      "name": "throwsAnError()",
+      "framework": "swift_testing",
+      "file": "SampleTests.swift",
+      "raw_file": "SampleTests.swift",
+      "line": 6,
+      "duration_ms": 5,
+      "message": "Caught error: Error Domain=NSCocoaErrorDomain Code=4 \"The file doesn’t exist.\""
+    }
+  ],
+  "slowest_tests": [
+    {
+      "name": "throwsAnError()",
+      "duration_ms": 5
+    },
+    {
+      "name": "fails()",
+      "duration_ms": 1
+    },
+    {
+      "name": "hasAKnownIssue()",
+      "duration_ms": 1
+    },
+    {
+      "name": "hasAWarning()",
+      "duration_ms": 1
+    },
+    {
+      "name": "hasInputs(x:)",
+      "duration_ms": 1
+    }
+  ]
+}
