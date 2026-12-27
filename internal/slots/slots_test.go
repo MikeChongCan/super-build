@@ -214,14 +214,15 @@ func TestSecondBuildWaits(t *testing.T) {
 	m := newMac(t)
 	a := m.start("a")
 	pid := a.builds()
-	b := m.start("b", "SUPER_BUILD_CACHE_ROOT="+filepath.Join(m.tmp, "other-cache"))
+	b := m.start("b", "SUPER_BUILD_CACHE_ROOT="+filepath.Join(m.tmp, "other-cache"), "--timeout=90m", "--reason=  full\nrun  ")
 	b.waits()
 	if s := b.stderr.String(); !strings.Contains(s, "place 1 of 1 in line") || !strings.Contains(s, "running: spm build in a since ") {
 		t.Errorf("stderr: %s", s)
 	}
 	s := m.status()
 	if s.Limit != 1 || len(s.Running) != 1 || len(s.Waiting) != 1 || s.Running[0].Project != "a" || s.Running[0].PID != a.cmd.Process.Pid ||
-		s.Waiting[0].Project != "b" || s.Waiting[0].PID != b.cmd.Process.Pid || s.Waiting[0].Command != "spm build" {
+		s.Waiting[0].Project != "b" || s.Waiting[0].PID != b.cmd.Process.Pid || s.Waiting[0].Command != "spm build" ||
+		s.Waiting[0].LimitSec != 5400 || s.Waiting[0].Reason != "full run" {
 		t.Errorf("status: %+v", s)
 	}
 	m.let("b")

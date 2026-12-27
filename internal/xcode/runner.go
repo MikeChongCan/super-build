@@ -58,6 +58,8 @@ type RunRequest struct {
 	DryRun        bool
 	ExtraArgs     []string
 	Timeout       time.Duration // for the work, without the time in the line for a slot
+	TimeoutSet    bool
+	Reason        string
 	WaitTimeout   time.Duration // for the line; 0: no limit
 	Alone         bool          // no other build runs at the same time
 
@@ -135,15 +137,6 @@ func Execute(ctx context.Context, env *Env, req RunRequest, progress io.Writer) 
 	return r.res
 }
 
-// WithTimeLimit returns a context for a complete command. One limit covers all child processes.
-// Zero means no limit.
-func WithTimeLimit(ctx context.Context, what string, limit time.Duration) (context.Context, context.CancelFunc) {
-	if limit == 0 {
-		return ctx, func() {}
-	}
-	return context.WithTimeoutCause(ctx, limit, model.Errorf(model.CodeTimeout, "%s was stopped after %s", what, limit))
-}
-
 // limitOr returns the timeout error when the time limit ended, else err.
 func limitOr(ctx context.Context, err error) error {
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
@@ -171,7 +164,21 @@ func (r *run) execute(ctx context.Context, start time.Time) error {
 	if err := r.req.validate(); err != nil {
 		return err
 	}
-	limited, cancel := r.limit(ctx)
+	turn := slots.Turn{Limit: r.req.Timeout}
+	if r.req.needsSlot() && !r.req.DryRun {
+		var err error
+		turn, err = slots.DecideTurn(&r.env.Settings, slots.TurnInput{Timeout: r.req.Timeout, TimeoutSet: r.req.TimeoutSet, Reason: r.req.Reason, Alone: r.req.Alone})
+		if err != nil {
+			return err
+		}
+		turn.Announce(r.progress)
+	}
+	// Preparation takes no slot. The machine limit starts after the wait.
+	prep := turn
+	if prep.MachineLimit {
+		prep = slots.Turn{}
+	}
+	limited, cancel := prep.WithTimeLimit(ctx, "xcode "+r.req.Action)
 	defer cancel()
 	if err := r.prepare(limited); err != nil {
 		return err
@@ -194,7 +201,7 @@ func (r *run) execute(ctx context.Context, start time.Time) error {
 	}
 	if r.req.needsSlot() {
 		waiting := time.Now()
-		r.slot, err = r.env.TakeSlot(ctx, "xcode "+r.req.Action, r.req.WaitTimeout, r.req.Alone, r.progress)
+		r.slot, err = r.env.TakeSlot(ctx, "xcode "+r.req.Action, r.req.WaitTimeout, r.req.Alone, turn, r.progress)
 		if err != nil {
 			r.res.Timing.WaitedMS = time.Since(waiting).Milliseconds()
 			return err
@@ -204,14 +211,10 @@ func (r *run) execute(ctx context.Context, start time.Time) error {
 			r.res.Timing.WaitedMS = r.slot.Waited.Milliseconds()
 		}
 		r.childEnv = append(r.childEnv, r.slot.Env()...)
-		limited, cancel = r.limit(ctx) // the time limit starts here
+		limited, cancel = turn.WithTimeLimit(ctx, "xcode "+r.req.Action) // the time limit starts here
 		defer cancel()
 	}
 	return r.build(limited, start)
-}
-
-func (r *run) limit(ctx context.Context) (context.Context, context.CancelFunc) {
-	return WithTimeLimit(ctx, "xcode "+r.req.Action, r.req.Timeout)
 }
 
 // prepare finds the Xcode, the target and all paths. It changes nothing except the platform record.

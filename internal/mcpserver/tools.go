@@ -36,7 +36,8 @@ type xcodeInput struct {
 	DryRun         bool     `json:"dry_run,omitempty" jsonschema:"Return the xcodebuild command and change nothing"`
 	CacheRemarks   *bool    `json:"cache_remarks,omitempty" jsonschema:"Write one cache hit or miss per task to the raw log"`
 	ExtraArgs      []string `json:"extra_args,omitempty" jsonschema:"More arguments for xcodebuild"`
-	TimeoutSec     int      `json:"timeout_sec,omitempty" jsonschema:"Stop after this many seconds. The time in the line for a build slot does not count. Default: 30 minutes when alone, otherwise no limit"`
+	TimeoutSec     int      `json:"timeout_sec,omitempty" jsonschema:"Stop after this many seconds once the slot is acquired. Default: 30 minutes when alone, and at most max_turn of this Mac"`
+	Reason         string   `json:"reason,omitempty" jsonschema:"Required for an explicit timeout above max_turn. Waiting builds see this text. Up to 200 characters"`
 	WaitTimeoutSec int      `json:"wait_timeout_sec,omitempty" jsonschema:"Give up when no build slot is free after this many seconds. Default: no limit"`
 	Alone          bool     `json:"alone,omitempty" jsonschema:"Wait until no other build runs, and let no other build start until this one ends. For tests with time limits"`
 }
@@ -73,7 +74,8 @@ type spmInput struct {
 	Jobs           int      `json:"jobs,omitempty" jsonschema:"Number of parallel build jobs. Default: decided by swift"`
 	DryRun         bool     `json:"dry_run,omitempty" jsonschema:"Return the swift command and run nothing"`
 	ExtraArgs      []string `json:"extra_args,omitempty" jsonschema:"More arguments for swift"`
-	TimeoutSec     int      `json:"timeout_sec,omitempty" jsonschema:"Stop after this many seconds. The time in the line for a build slot does not count. Tests default to the project limit. Otherwise 30 minutes when alone, unlimited when shared"`
+	TimeoutSec     int      `json:"timeout_sec,omitempty" jsonschema:"Stop after this many seconds once the slot is acquired. Default: the project limit for tests, else 30 minutes when alone, and at most max_turn of this Mac"`
+	Reason         string   `json:"reason,omitempty" jsonschema:"Required for an explicit timeout above max_turn. Waiting builds see this text. Up to 200 characters"`
 	WaitTimeoutSec int      `json:"wait_timeout_sec,omitempty" jsonschema:"Give up when no build slot is free after this many seconds. Default: no limit"`
 	Alone          bool     `json:"alone,omitempty" jsonschema:"Wait until no other build runs, and let no other build start until this one ends. For tests with time limits"`
 }
@@ -184,6 +186,7 @@ func (in xcodeInput) add(a *args) {
 	in.repoInput.add(a)
 	in.targetInput.add(a)
 	a.num("--timeout", in.TimeoutSec)
+	a.str("--reason", in.Reason)
 	a.num("--wait-timeout", in.WaitTimeoutSec)
 	a.bool("--alone", in.Alone)
 	a.state("--cache-remarks", in.CacheRemarks)
@@ -193,6 +196,7 @@ func (in xcodeInput) add(a *args) {
 func (in spmInput) add(a *args) {
 	in.repoInput.add(a)
 	a.num("--timeout", in.TimeoutSec)
+	a.str("--reason", in.Reason)
 	a.num("--wait-timeout", in.WaitTimeoutSec)
 	a.bool("--alone", in.Alone)
 	a.str("--package", in.Package)

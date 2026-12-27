@@ -307,7 +307,12 @@ func TestSchema(t *testing.T) {
 			t.Errorf("%s is missing in its schema", key)
 		}
 	}
-	if len(d.ExitCodes) != 5 {
+	for _, key := range []string{`"--reason"`, `"max_turn"`, `"SUPER_BUILD_MAX_TURN"`, `"limit_sec"`, `"turn_limit"`} {
+		if !strings.Contains(out, key) {
+			t.Errorf("schema missing %s", key)
+		}
+	}
+	if len(d.ExitCodes) != 6 || !slices.ContainsFunc(d.ExitCodes, func(info model.ExitInfo) bool { return info.Code == 76 }) {
 		t.Errorf("exit codes: %+v", d.ExitCodes)
 	}
 

@@ -31,6 +31,7 @@ const (
 	CodeRunFailed         ErrorCode = "run_failed"
 	CodeStopFailed        ErrorCode = "stop_failed"
 	CodeStartFailed       ErrorCode = "start_failed"
+	CodeTurnLimit         ErrorCode = "turn_limit"
 	CodeTimeout           ErrorCode = "timeout"
 	CodeCancelled         ErrorCode = "cancelled"
 	CodeLogWriteFailed    ErrorCode = "log_write_failed"
@@ -77,6 +78,7 @@ var ErrorInfos = []ErrorInfo{
 	{CodeRunFailed, ChildExitCode, "The app did not start.", nil},
 	{CodeStopFailed, ExitFailure, "The app did not stop.", []string{"super-build app stop --pid PID"}},
 	{CodeStartFailed, ExitUsage, "A child process did not start.", []string{"super-build doctor"}},
+	{CodeTurnLimit, ExitTurnLimit, "The command did not finish within this Mac’s limit for one turn.", TurnSteps()},
 	{CodeTimeout, ExitTimeout, "The command took longer than its limit and was stopped.", []string{"Run the same command again with a larger --timeout"}},
 	{CodeCancelled, ChildExitCode, "The command was stopped by a signal or a cancel request.", []string{"Run the same command again"}},
 	{CodeLogWriteFailed, ExitFailure, "The build finished, but its raw log is not complete.", []string{"super-build cache clean"}},
@@ -170,4 +172,10 @@ func (r *Result) Fail(err error) *Result {
 		r.ExitCode = ExitFailure
 	}
 	return r
+}
+
+const LongerTurn = `--timeout 90m --reason "why it cannot be split"`
+
+func TurnSteps() []string {
+	return []string{"Split the work into steps and join the line again for each step", "For a longer turn, use " + LongerTurn}
 }

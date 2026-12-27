@@ -587,3 +587,58 @@ func TestActionsWithASlot(t *testing.T) {
 		}
 	}
 }
+
+func TestTurnLimitKeepsPartialResults(t *testing.T) {
+	f := newFixture(t, `trap 'exit 65' TERM
+echo "App.swift:3:4: error: broken"
+echo "✘ Test a() recorded an issue at A.swift:1:2: no file"
+echo "✘ Test a() failed after 0.1 seconds with 1 issue."
+sleep 30 & wait`)
+	s := &f.env.Settings
+	s.MaxBuilds, s.SlotsDir, s.MaxTurn = 1, t.TempDir(), 400*time.Millisecond
+	req := RunRequest{Action: "test"}
+	r := f.run(req)
+	if r.OK || r.ErrorCode != model.CodeTurnLimit || r.ExitCode != 76 || len(r.FailingTests) != 1 || len(r.Errors) != 1 || len(r.NextSteps) != 2 {
+		t.Fatalf("machine limit: %+v", r)
+	}
+	req.Timeout, req.Reason = 500*time.Millisecond, "all tests"
+	r = f.run(req)
+	if r.OK || r.ErrorCode != model.CodeTimeout || r.ExitCode != 124 {
+		t.Fatalf("explicit timeout: %+v", r)
+	}
+	req.DryRun, req.Reason = true, ""
+	if r := f.run(req); !r.OK {
+		t.Fatalf("dry run: %+v", r)
+	}
+}
+
+func TestTurnLimitSkipsActionsWithoutSlots(t *testing.T) {
+	f := newFixture(t, "exit 0")
+	f.env.Settings.MaxBuilds, f.env.Settings.MaxTurn = 1, time.Millisecond
+	write(t, filepath.Join(f.tmp, "products", "App.app", "x"), "")
+	for _, action := range []string{"clean", "app-path", "build"} {
+		var progress strings.Builder
+		req := RunRequest{Action: action, DryRun: action == "build", Timeout: time.Minute, TargetRequest: TargetRequest{Platform: "macos"}}
+		r := Execute(context.Background(), f.env, req, &progress)
+		if !r.OK || strings.Contains(progress.String(), "max_turn") {
+			t.Errorf("%s: %+v, progress %s", action, r, progress.String())
+		}
+	}
+}
+
+func TestCurrentMaxKeepsLastValidParallelLimit(t *testing.T) {
+	for _, e := range config.EnvInfos {
+		t.Setenv(e.Name, "")
+	}
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	read := currentMax(1)
+	for _, tc := range []struct {
+		turn           string
+		parallel, want int
+	}{{"30m", 2, 2}, {"bad", 3, 2}, {"0", 4, 4}} {
+		write(t, config.UserFile(os.Getenv), fmt.Sprintf("[builds]\nmax_parallel = %d\nmax_turn = %q", tc.parallel, tc.turn))
+		if got := read(); got != tc.want {
+			t.Errorf("max_turn %s: got %d, want %d", tc.turn, got, tc.want)
+		}
+	}
+}

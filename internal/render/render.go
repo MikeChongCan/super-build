@@ -159,7 +159,7 @@ func slotUses(p *printer, state string, uses []model.SlotUse) {
 		if u.CI {
 			ci = ", CI"
 		}
-		p.line("  %s: %s in %s (pid %d, since %s%s)", state, u.Command, u.Project, u.PID, u.Since, ci)
+		p.line("  %s: %s in %s (pid %d, since %s%s)%s", state, u.Command, u.Project, u.PID, u.Since, ci, u.TurnText())
 	}
 }
 

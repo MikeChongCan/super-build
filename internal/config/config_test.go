@@ -303,6 +303,58 @@ func TestMaxParallel(t *testing.T) {
 	}
 }
 
+func TestMaxTurn(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		user string
+		vars map[string]string
+		want time.Duration
+	}{
+		{name: "default"},
+		{name: "user file", user: "[builds]\nmax_turn = '30m'", want: 30 * time.Minute},
+		{name: "environment overrides file", user: "[builds]\nmax_turn = '30m'", vars: map[string]string{"SUPER_BUILD_MAX_TURN": "45m"}, want: 45 * time.Minute},
+		{name: "zero disables limit", user: "[builds]\nmax_turn = '0'"},
+		{name: "environment disables limit", user: "[builds]\nmax_turn = '30m'", vars: map[string]string{"SUPER_BUILD_MAX_TURN": "0"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, err := LoadSettings(environment(t, tc.user, tc.vars))
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if s.MaxTurn != tc.want {
+				t.Errorf("MaxTurn = %s, want %s", s.MaxTurn, tc.want)
+			}
+		})
+	}
+
+	for _, value := range []string{"-1m", "soon"} {
+		t.Run("bad file "+value, func(t *testing.T) {
+			_, err := LoadSettings(environment(t, "[builds]\nmax_turn = '"+value+"'", nil))
+			wantCode(t, err, model.CodeConfig, "[builds] max_turn")
+		})
+		t.Run("bad environment "+value, func(t *testing.T) {
+			_, err := LoadSettings(environment(t, "", map[string]string{"SUPER_BUILD_MAX_TURN": value}))
+			wantCode(t, err, model.CodeUsage, "SUPER_BUILD_MAX_TURN")
+		})
+	}
+}
+
+func TestMaxTurnReload(t *testing.T) {
+	getenv := environment(t, "[builds]\nmax_parallel = 3\nmax_turn = '20m'", nil)
+	first, err := LoadSettings(getenv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, UserFile(getenv), "[builds]\nmax_parallel = 4\nmax_turn = '25m'")
+	second, err := LoadSettings(getenv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.MaxTurn != 20*time.Minute || second.MaxTurn != 25*time.Minute || second.MaxBuilds != 4 {
+		t.Errorf("before reload: %+v; after reload: %+v", first, second)
+	}
+}
+
 // The line is the same for every cache folder.
 func TestSlotsDir(t *testing.T) {
 	getenv := environment(t, "", map[string]string{"SUPER_BUILD_XCODE_CACHE_ROOT": "/x", "SUPER_BUILD_CACHE_ROOT": "/y"})

@@ -4,6 +4,12 @@ All important changes are in this file. The format is [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+### Added
+
+- Set `[builds] max_turn` or `SUPER_BUILD_MAX_TURN` to limit one turn of a local build. Without `--timeout` it also cuts a longer project test limit or `--alone` limit. The run starts, and the start line says so. Shorter limits stay. CI jobs, nested commands and `max_parallel = 0` skip this setting.
+- Explicit timeouts above an active `max_turn` require `--reason`. Waiting builds and `doctor` show the limit and reason. MCP tools accept `reason`.
+- A run stopped by `max_turn` returns `turn_limit` and exit 76. Other run timeouts keep exit 124.
+
 ### Fixed
 
 - Swift Testing results on a Mac with the SF Symbols app. Swift Testing prints other symbols there, and super-build read no test: `tests_total` was 0, `failing_tests` was empty, and a test process that ended too early with exit code 0 passed for a finished one.

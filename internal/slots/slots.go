@@ -71,15 +71,6 @@ var reportInterval = 20 * time.Second
 
 var DefaultAloneTimeout = 30 * time.Minute
 
-// AloneTimeout gives an exclusive run a limit when the user omitted --timeout.
-func AloneTimeout(projectLimit time.Duration, progress io.Writer) time.Duration {
-	if projectLimit == 0 {
-		projectLimit = DefaultAloneTimeout
-	}
-	fmt.Fprintf(progress, "super-build: --alone limits this run to %s. Use --timeout to change it.\n", projectLimit)
-	return projectLimit
-}
-
 // Options are the limit and the place of the line.
 type Options struct {
 	Dir string
@@ -96,6 +87,7 @@ type Options struct {
 	Inherited string
 	// WaitLimit is the longest time in the line. 0: no limit.
 	WaitLimit time.Duration
+	Turn      Turn
 	// Self is the super-build binary. Without it a slot ends with super-build and not with the build.
 	Self string
 	Say  func(format string, args ...any)
@@ -103,10 +95,12 @@ type Options struct {
 
 // record is the content of a file in use.
 type record struct {
-	Command string    `json:"command"`
-	Project string    `json:"project"` // path of the worktree
-	Since   time.Time `json:"since"`
-	CI      bool      `json:"ci"`
+	Command string        `json:"command"`
+	Project string        `json:"project"` // path of the worktree
+	Since   time.Time     `json:"since"`
+	CI      bool          `json:"ci"`
+	Limit   time.Duration `json:"limit,omitempty"`
+	Reason  string        `json:"reason,omitempty"`
 	// HeadStart is in the file because every process sorts the line itself, and versions with another
 	// head start wait in the same line. If two of them used their own number for the same CI job, each
 	// could wait for the other.
@@ -116,11 +110,11 @@ type record struct {
 }
 
 func (r record) String() string {
-	return fmt.Sprintf("%s in %s since %s", r.Command, filepath.Base(r.Project), r.Since.Local().Format(time.TimeOnly))
+	return fmt.Sprintf("%s in %s since %s%s", r.Command, filepath.Base(r.Project), r.Since.Local().Format(time.TimeOnly), r.use().TurnText())
 }
 
 func (r record) use() model.SlotUse {
-	return model.SlotUse{Command: r.Command, Project: filepath.Base(r.Project), PID: r.pid, Since: r.Since.Format(time.RFC3339), CI: r.CI}
+	return model.SlotUse{Command: r.Command, Project: filepath.Base(r.Project), PID: r.pid, Since: r.Since.Format(time.RFC3339), CI: r.CI, LimitSec: r.Limit.Seconds(), Reason: cleanReason(r.Reason)}
 }
 
 // inOrder sorts the line: first come, first served, with a head start for CI jobs.
@@ -269,7 +263,7 @@ func Acquire(ctx context.Context, o Options, command, project string) (*Slot, er
 		return nil, nil
 	}
 	start := time.Now()
-	l := line{Options: o, own: record{Command: command, Project: project, Since: start, CI: o.CI, pid: os.Getpid()}}
+	l := line{Options: o, own: record{Command: command, Project: project, Since: start, CI: o.CI, Limit: o.Turn.Limit, Reason: o.Turn.Reason, pid: os.Getpid()}}
 	if o.CI {
 		l.own.HeadStart = ciHeadStart
 	}
