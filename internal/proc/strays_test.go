@@ -64,3 +64,24 @@ while :; do sleep 0.1; done`
 		t.Error("a process that does not belong to the build was ended")
 	}
 }
+
+func TestReapedRootIsUsedForOneLastSnapshot(t *testing.T) {
+	s := strays{root: 20}
+	root := process{pid: 20, parent: 1, start: 1}
+	child := process{pid: 21, parent: 20, start: 2}
+	s.track([]process{root}, false)
+	if added := s.track([]process{root, child}, true); s.root != 0 || len(added) != 1 || added[0] != child.pid {
+		t.Fatalf("last snapshot: root %d, added %v", s.root, added)
+	}
+
+	// Only the known child's descendants belong to us after PID reuse.
+	child.parent = 1
+	added := s.track([]process{
+		{pid: 0}, {pid: 1, parent: 0},
+		{pid: 20, parent: 1, start: 3}, {pid: 22, parent: 20},
+		child, {pid: 23, parent: 21},
+	}, true)
+	if len(added) != 1 || added[0] != 23 || len(s.known) != 2 {
+		t.Fatalf("after PID reuse: added %v, known %v", added, s.known)
+	}
+}

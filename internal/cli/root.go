@@ -15,6 +15,7 @@ import (
 
 	"github.com/MikeChongCan/super-build/internal/config"
 	"github.com/MikeChongCan/super-build/internal/model"
+	"github.com/MikeChongCan/super-build/internal/proc"
 	"github.com/MikeChongCan/super-build/internal/render"
 	"github.com/MikeChongCan/super-build/internal/version"
 	"github.com/MikeChongCan/super-build/internal/xcode"
@@ -32,6 +33,7 @@ type Options struct {
 }
 
 type app struct {
+	parent context.Context // before signal cancellation, for commands that forward signals
 	opts   Options
 	args   []string
 	stdout io.Writer
@@ -49,7 +51,9 @@ type app struct {
 
 // Execute runs one command and returns the exit code of the process.
 func Execute(ctx context.Context, args []string, stdout, stderr io.Writer, opts Options) int {
-	a := &app{opts: opts, args: args, stdout: stdout, stderr: stderr}
+	a := &app{parent: ctx, opts: opts, args: args, stdout: stdout, stderr: stderr}
+	ctx, stop := proc.WithSignalContext(ctx)
+	defer stop()
 	root := a.root()
 	root.SetArgs(args)
 	root.SetOut(stdout)
@@ -77,9 +81,9 @@ Agents: run "super-build skill" for the workflow and "super-build schema" for al
 	f.StringVar(&a.format, "format", "", "output format: text or json (default: text on a terminal, else json)")
 	f.BoolVar(&a.asJSON, "json", false, "same as --format json")
 	f.StringVar(&a.repo, "repo", "", "folder in the git worktree to use (default: current folder)")
-	f.StringVar(&a.timeout, "timeout", "", "stop the build or test after this time: 20m, 120s or 120; the time in the line for a build slot does not count")
+	f.StringVar(&a.timeout, "timeout", "", "stop the command after this time (e.g. 20m, 120s or 120), excluding the wait for a slot")
 	f.StringVar(&a.waitTimeout, "wait-timeout", "", "give up when no build slot is free after this time (default: no limit)")
-	f.BoolVar(&a.alone, "alone", false, "wait until no other build runs, and let no other build start until this one ends; for tests with time limits")
+	f.BoolVar(&a.alone, "alone", false, "run with no other builds (positive --timeout, then the project limit for spm test, otherwise 30m)")
 	root.PersistentPreRunE = func(*cobra.Command, []string) error {
 		if a.format != "" && a.format != "text" && a.format != "json" {
 			return fmt.Errorf("--format %q is not text or json", a.format)
@@ -148,6 +152,9 @@ func (a *app) work(operation string, f func(cmd *cobra.Command, args []string) (
 		r, err := f(cmd, args)
 		if err != nil {
 			r = model.NewResult(operation).Fail(err)
+		}
+		if r == nil {
+			return nil // slot already passed through the command’s output and exit code
 		}
 		if r.Timing == nil {
 			r.Timing = &model.TimingInfo{StartedAt: start.Format(time.RFC3339), DurationMS: time.Since(start).Milliseconds()}

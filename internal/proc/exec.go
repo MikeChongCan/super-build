@@ -108,14 +108,16 @@ func (w *LogTeeWriter) Err() error {
 }
 
 type RunOptions struct {
-	Name      string
-	Args      []string
-	Dir       string
-	Env       []string
-	Stdout    io.Writer
-	Stderr    io.Writer
-	Timeout   time.Duration
-	KillGrace time.Duration
+	Name           string
+	Args           []string
+	Dir            string
+	Env            []string
+	Stdin          io.Reader
+	Stdout         io.Writer
+	Stderr         io.Writer
+	Timeout        time.Duration
+	KillGrace      time.Duration
+	ForwardSignals <-chan os.Signal
 	// SignalChildOnly sends SIGTERM only to the direct child PID (not -pgid)
 	// and waits without an upper bound for the child to exit (logging to stderr
 	// every 30s), never sending SIGKILL. The CLI child owns teardown of its own
@@ -132,9 +134,7 @@ type RunResult struct {
 	Duration    time.Duration
 }
 
-// Run executes a command in its own process group so signals and timeouts
-// terminate the process tree (SIGTERM -> KillGrace -> SIGKILL) and wait
-// for full exit before returning.
+// Run stops the whole command tree on timeout, including tests that leave the group.
 func Run(ctx context.Context, opts RunOptions) (RunResult, error) {
 	start := time.Now()
 	grace := opts.KillGrace
@@ -147,9 +147,17 @@ func Run(ctx context.Context, opts RunOptions) (RunResult, error) {
 	if len(opts.Env) > 0 {
 		cmd.Env = opts.Env
 	}
+	cmd.Stdin = opts.Stdin
 	cmd.Stdout = opts.Stdout
 	cmd.Stderr = opts.Stderr
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	// Stay in the shell's foreground job so terminal signals and job control
+	// apply to the entire pipeline, including the supervisor.
+	foreground := false
+	if in, ok := opts.Stdin.(*os.File); ok {
+		group, err := unix.IoctlGetInt(int(in.Fd()), unix.TIOCGPGRP)
+		foreground = err == nil && group == unix.Getpgrp()
+	}
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: !foreground}
 
 	if err := cmd.Start(); err != nil {
 		return RunResult{
@@ -177,7 +185,7 @@ func Run(ctx context.Context, opts RunOptions) (RunResult, error) {
 		if opts.SignalChildOnly {
 			return TerminateChildAndWait(pid, waitCh)
 		}
-		return terminateGroupAndWait(pid, grace, waitCh)
+		return terminateAndWait(cmd.Process, foreground, grace, waitCh)
 	}
 
 	var (
@@ -186,15 +194,26 @@ func Run(ctx context.Context, opts RunOptions) (RunResult, error) {
 		canceled bool
 	)
 
-	select {
-	case waitErr = <-waitCh:
-	case <-timerCh:
-		timedOut = true
-		waitErr = terminate()
-	case <-ctx.Done():
-		timedOut = errors.Is(ctx.Err(), context.DeadlineExceeded)
-		canceled = !timedOut
-		waitErr = terminate()
+	for {
+		select {
+		case sig := <-opts.ForwardSignals:
+			if !foreground {
+				_ = unix.Kill(-pid, sig.(syscall.Signal))
+			} else if sig != os.Interrupt {
+				// The terminal has already sent Ctrl-C to the command.
+				_ = cmd.Process.Signal(sig)
+			}
+			continue
+		case waitErr = <-waitCh:
+		case <-timerCh:
+			timedOut = true
+			waitErr = terminate()
+		case <-ctx.Done():
+			timedOut = errors.Is(ctx.Err(), context.DeadlineExceeded)
+			canceled = !timedOut
+			waitErr = terminate()
+		}
+		break
 	}
 
 	res := RunResult{
@@ -234,19 +253,18 @@ func processGroupGone(pgid int) bool {
 	return errors.Is(unix.Kill(-pgid, 0), unix.ESRCH)
 }
 
-func waitForProcessGroupGone(pgid int, outside *strays) {
+func waitForProcessGroupGone(pid int, outside *strays) {
 	waitForProcessGroupGoneWith(
-		pgid,
+		pid,
 		groupPollInterval,
 		sigkillReissueWait,
 		sigkillWaitLogInterval,
-		func(g int) bool {
-			outside.look()
-			return processGroupGone(g) && len(outside.known) == 0
+		func(int) bool {
+			outside.look(true)
+			return processGroupGone(outside.group) && len(outside.known) == 0
 		},
-		func(g int) error {
-			outside.kill()
-			return unix.Kill(-g, unix.SIGKILL)
+		func(int) error {
+			return outside.kill()
 		},
 		os.Stderr,
 	)
@@ -284,22 +302,32 @@ func waitForProcessGroupGoneWith(
 	}
 }
 
-// terminateGroupAndWait sends SIGTERM to -pgid, waits until both the direct
-// child is reaped and kill(-pgid, 0) == ESRCH, escalates to SIGKILL after
-// grace, and waits until the entire group is gone before returning. The
-// processes that the group started outside of it (see strays) get the same.
-func terminateGroupAndWait(pgid int, grace time.Duration, waitCh <-chan error) error {
-	outside := &strays{group: pgid}
+// In the foreground the group includes the shell or pager. Track descendants
+// by parent PID instead, before any signal can leave them orphaned.
+func terminateAndWait(child *os.Process, foreground bool, grace time.Duration, waitCh <-chan error) error {
+	outside := &strays{group: child.Pid}
+	if foreground {
+		outside.group, outside.root = 0, child.Pid
+	}
+	stop := func(pid int) {
+		_ = unix.Kill(pid, unix.SIGTERM)
+		_ = unix.Kill(pid, unix.SIGCONT)
+	}
+	reaped := false
 	stopNew := func() {
-		for _, pid := range outside.look() {
-			_ = unix.Kill(pid, unix.SIGTERM)
+		for _, pid := range outside.look(reaped) {
+			stop(pid)
 		}
 	}
 	stopNew()
-	_ = unix.Kill(-pgid, unix.SIGTERM)
+	if foreground {
+		_ = child.Signal(unix.SIGTERM)
+		_ = child.Signal(unix.SIGCONT)
+	} else {
+		stop(-child.Pid)
+	}
 	deadline := time.Now().Add(grace)
 	var waitErr error
-	reaped := false
 
 	reapIfReady := func() {
 		if reaped {
@@ -315,7 +343,7 @@ func terminateGroupAndWait(pgid int, grace time.Duration, waitCh <-chan error) e
 	for {
 		reapIfReady()
 		stopNew()
-		if reaped && processGroupGone(pgid) && len(outside.known) == 0 {
+		if reaped && processGroupGone(outside.group) && len(outside.known) == 0 {
 			return waitErr
 		}
 		rem := time.Until(deadline)
@@ -339,13 +367,14 @@ func terminateGroupAndWait(pgid int, grace time.Duration, waitCh <-chan error) e
 		}
 	}
 
-	outside.kill()
-	_ = unix.Kill(-pgid, unix.SIGKILL)
+	_ = outside.kill()
+	if foreground {
+		_ = child.Kill()
+	}
 	if !reaped {
 		waitErr = <-waitCh
-		reaped = true
 	}
-	waitForProcessGroupGone(pgid, outside)
+	waitForProcessGroupGone(child.Pid, outside)
 	return waitErr
 }
 

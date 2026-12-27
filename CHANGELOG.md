@@ -4,6 +4,15 @@ All important changes are in this file. The format is [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-26
+
+### Changed
+
+- `--alone` now limits `slot`, `spm` and `xcode` runs to 30 minutes by default. A positive `--timeout` takes precedence, followed by the project’s package or default limit for `spm test`. Waiting for a slot does not count.
+- `slot --timeout 10m -- COMMAND` now runs the command with a time limit. On timeout it stops the command and its children and exits with 124.
+- An exclusive run keeps every slot until its command ends, also when super-build itself is killed.
+- A build that cannot open or lock its slot file at the start now stops with exit 75. Before, it went on without the lock.
+
 ## [0.7.1] - 2026-12-26
 
 ### Changed

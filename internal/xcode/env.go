@@ -42,11 +42,15 @@ func (env *Env) WarnSettings(progress io.Writer) {
 
 // TakeSlot waits until this Mac may run one more build.
 func (env *Env) TakeSlot(ctx context.Context, command string, limit time.Duration, alone bool, progress io.Writer) (*slots.Slot, error) {
+	return slots.Acquire(ctx, env.SlotOptions(limit, alone, progress), command, env.RepoRoot)
+}
+
+func (env *Env) SlotOptions(limit time.Duration, alone bool, progress io.Writer) slots.Options {
 	s := env.Settings
-	return slots.Acquire(ctx, slots.Options{
+	return slots.Options{
 		Dir: s.SlotsDir, Max: s.MaxBuilds, CurrentMax: currentMax(s.MaxBuilds), CI: s.CI, Alone: alone, Inherited: s.SlotOwner, WaitLimit: limit, Self: env.Self,
 		Say: func(format string, args ...any) { fmt.Fprintf(progress, "super-build: "+format+"\n", args...) },
-	}, command, env.RepoRoot)
+	}
 }
 
 // currentMax reads the limit for parallel builds from the user config again. A file that somebody is

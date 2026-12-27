@@ -24,8 +24,8 @@ bash "$TMPDIR/super-build-install.sh"
 - Do not pass `-derivedDataPath`. super-build gives each worktree its own folder.
 - One worktree can run one build at a time. Different worktrees can build at the same time.
 - Only a few builds run at the same time on one Mac. The others wait in line and say so on stderr every 20 seconds: `waiting for a build slot: place 2 of 3 in line`. This is not a hang. Do not stop the command and do not start it again: you would lose your place. `super-build doctor` shows who runs and who waits.
-- A build that cannot use super-build: `super-build slot -- ./build.sh` runs any command in the same line.
-- `--alone` runs a build while no other build runs. Use it only for tests that fail on a busy Mac because of time limits: all slots stay empty for it.
+- A build that cannot use super-build: `super-build slot -- ./build.sh` runs any command in the same line. Use `super-build slot --timeout 10m -- ./build.sh` to limit it. Output and exit code pass through. On timeout the command and its children stop and super-build exits with 124.
+- `--alone` runs a build while no other build runs. Use it only for tests that fail on a busy Mac because of time limits: it holds all slots. A positive `--timeout` takes priority. Otherwise `spm test` uses the project’s package limit or default test limit. With no applicable limit, `slot`, `spm` and `xcode` use 30 minutes. `--timeout 0` is invalid with `--alone`.
 - `--timeout` starts when the build has its slot. Your own limit for the command must also have time for the line. To give up earlier, use `--wait-timeout 30m`.
 - The complete log is in `paths.raw_log_path`. Read it only when `errors` is not enough.
 
@@ -60,7 +60,7 @@ super-build xcode build --scheme App --configuration Release -- -quiet
 - 0: success
 - 2: wrong usage or config, or `ambiguous`: choose one of `candidates`
 - 75: `busy`: another run uses the same folder. Wait and run the same command again. `slot_timeout`: no build slot was free within `--wait-timeout`, and nothing was built
-- 124: timeout. Use a larger `--timeout 30m`
+- 124: timeout. Use a larger limit such as `--timeout 45m`
 - other: the code of xcodebuild, swift or the app launcher
 
 ## Common problems
