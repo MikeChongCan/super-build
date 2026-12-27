@@ -1,10 +1,11 @@
 package cli
 
 import (
+	"context"
 	"os/exec"
 	"path/filepath"
-	"strings"
 	"testing"
+	"time"
 )
 
 func TestTimedSlotTerminal(t *testing.T) {
@@ -21,74 +22,47 @@ func TestTimedSlotTerminal(t *testing.T) {
 	t.Setenv("SUPER_BUILD_MAX_PARALLEL", "1")
 	t.Setenv("SUPER_BUILD_KILL_GRACE_MS", "100")
 
-	for _, tc := range []struct {
-		name, want string
-	}{
-		{"read", "RESULT:0:restored"},
-		{"alone", "RESULT:0:restored"},
-		{"background", "RESULT:0:restored"},
-		{"interrupt", "RESULT:130:restored"},
-		{"timeout", "RESULT:124:restored"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			cmd := exec.Command(python, "-c", ptySlotTest, bin, tc.name)
+	for _, name := range []string{"read", "alone", "background", "interrupt", "caught", "suspend", "loop", "pipeline", "timeout-tree", "term", "hup"} {
+		t.Run(name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			defer cancel()
+			cmd := exec.CommandContext(ctx, python, "-c", ptySlotTest, bin, name)
 			cmd.Dir = repo
-			out, err := cmd.CombinedOutput()
-			if err != nil || !strings.Contains(string(out), tc.want) || !strings.Contains(string(out), "SHELL_GOT:again") {
+			if out, err := cmd.CombinedOutput(); err != nil {
 				t.Fatalf("terminal session failed: %v\n%s", err, out)
-			}
-			if (tc.name == "read" || tc.name == "alone") && !strings.Contains(string(out), "got:hello") {
-				t.Fatalf("terminal read failed:\n%s", out)
 			}
 		})
 	}
 }
 
-// The session leader acts as a shell, keeping super-build in its own foreground
-// group so the test detects both background reads and failure to restore it.
+// A real interactive shell supplies job control and keeps the caller in a
+// different process group from each foreground job.
 const ptySlotTest = `
-import errno, os, pty, select, signal, sys, time
+import errno, os, pty, re, select, shlex, signal, sys, time
 binary, case = sys.argv[1:]
 pid, master = pty.fork()
 if pid == 0:
-    signal.signal(signal.SIGTTOU, signal.SIG_IGN)
-    r, w = os.pipe()
-    child = os.fork()
-    if child == 0:
-        os.close(w)
-        os.setpgid(0, 0)
-        os.read(r, 1)
-        signal.signal(signal.SIGTTOU, signal.SIG_DFL)
-        limit = '1s' if case == 'timeout' else '6s'
-        flags = ['--alone'] if case == 'alone' else ['--timeout', limit]
-        script = 'echo CHILD_READY; read x; echo "got:$x"'
-        if case == 'background':
-            script = 'exec "$1" -c "import os, sys; sys.exit(os.tcgetpgrp(0) == os.getpgrp())"'
-        os.execv(binary, [binary, 'slot', *flags, '--', 'sh', '-c', script, 'sh', sys.executable])
-    os.close(r)
-    os.setpgid(child, child)
-    foreground = os.getpgrp() if case == "background" else child
-    os.tcsetpgrp(0, foreground)
-    os.write(w, b'x')
-    os.close(w)
-    print('SLOT_PID:%d' % child, flush=True)
-    _, status = os.waitpid(child, 0)
-    restored = os.tcgetpgrp(0) == foreground
-    os.tcsetpgrp(0, os.getpgrp())
-    print('RESULT:%d:%s' % (os.waitstatus_to_exitcode(status), 'restored' if restored else 'not-restored'), flush=True)
-    print('SHELL_READY', flush=True)
-    print('SHELL_GOT:' + sys.stdin.readline().strip(), flush=True)
-    os._exit(0)
+    os.environ['PS1'] = ''
+    os.environ['LC_ALL'] = 'C'
+    os.execv('/bin/sh', ['/bin/sh', '-i'])
 
 output = b''
-sent_child = sent_shell = False
-deadline = time.monotonic() + 9
-try:
-    while time.monotonic() < deadline:
+groups = set()
+children = set()
+def send(data):
+    os.write(master, data.encode())
+def wait_for(pattern, timeout=6):
+    global output
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        match = re.search(pattern, output)
+        if match:
+            return match
         ready, _, _ = select.select([master], [], [], 0.1)
         if not ready:
             continue
         try:
+            groups.add(os.tcgetpgrp(master))
             data = os.read(master, 4096)
         except OSError as e:
             if e.errno == errno.EIO:
@@ -97,25 +71,99 @@ try:
         if not data:
             break
         output += data
-        if b'CHILD_READY' in output and not sent_child:
-            sent_child = True
-            if case in ('read', 'alone'):
-                os.write(master, b'hello\n')
-            elif case == 'interrupt':
-                os.write(master, b'\x03')
-        if b'SHELL_READY' in output and not sent_shell:
-            sent_shell = True
-            os.write(master, b'again\n')
+        os.write(1, data)
+    raise RuntimeError('did not see %r' % pattern)
+def command(script):
+    send(script + '; printf "SHELL_STATUS:%s\\n" "$?"\n')
+def slot(script, limit='6s'):
+    return shlex.quote(binary) + ' slot --timeout ' + limit + ' -- ' + script
+
+def py(code):
+    return shlex.quote(sys.executable) + ' -c ' + shlex.quote(code)
+
+try:
+    send('set +H; stty -echo; echo SHELL_READY\n')
+    wait_for(rb'(?:^|\n)SHELL_READY\r?\n')
+    if case in ('read', 'alone'):
+        job = slot("sh -c 'echo CHILD_READY; read x; echo got:$x'")
+        command(job.replace('--timeout 6s', '--alone') if case == 'alone' else job)
+        wait_for(rb'CHILD_READY\r?\n')
+        send('hello\n')
+        wait_for(rb'got:hello\r?\n')
+        wait_for(rb'SHELL_STATUS:0\r?\n')
+    elif case == 'background':
+        check = py('import os,sys; sys.exit(os.tcgetpgrp(0) == os.getpgrp())')
+        command(slot(check) + ' & wait $!')
+        wait_for(rb'SHELL_STATUS:0\r?\n')
+    elif case == 'caught':
+        code = "import signal,time; signal.signal(signal.SIGINT,lambda *_: print('CAUGHT',flush=True)); print('CHILD_READY',flush=True); time.sleep(0.6)"
+        command(slot(py(code)))
+        wait_for(rb'CHILD_READY\r?\n')
+        send('\x03')
+        wait_for(rb'SHELL_STATUS:0\r?\n')
+        if output.count(b'CAUGHT') != 1:
+            raise RuntimeError('expected one interrupt')
+    elif case in ('interrupt', 'suspend', 'loop'):
+        child = py("import signal,time; signal.signal(signal.SIGINT,signal.SIG_DFL); signal.signal(signal.SIGCONT,lambda *_: print('CHILD_CONTINUED',flush=True)); print('CHILD_READY',flush=True); time.sleep(30)")
+        job = slot(child) if case == 'suspend' else slot("sh -c 'echo CHILD_READY; exec sleep 30'")
+        if case == 'loop':
+            inner = 'for i in 1 2; do echo ITERATION:$i; ' + job + '; done; echo LOOP_FINISHED'
+            job = 'sh -c ' + shlex.quote(inner)
+        command(job)
+        wait_for(rb'CHILD_READY\r?\n')
+        if case == 'suspend':
+            send('\x1a')
+            wait_for(rb'Stopped', 4)
+            send('echo SHELL_AFTER_STOP\n')
+            wait_for(rb'SHELL_AFTER_STOP\r?\n')
+            command('fg')
+            wait_for(rb'CHILD_CONTINUED\r?\n')
+        send('\x03')
+        wait_for(rb'SHELL_STATUS:130\r?\n')
+        if case == 'loop' and re.search(rb'(^|\n)(ITERATION:2|LOOP_FINISHED)\r?\n', output):
+            raise RuntimeError('interrupt did not stop the loop')
+    elif case == 'pipeline':
+        command(slot("sh -c 'echo start; sleep 30'", '2s') + " | sh -c 'read x; echo PAGER_READY; read x </dev/tty; echo pager:$x; cat'")
+        wait_for(rb'PAGER_READY\r?\n')
+        send('hello\n')
+        wait_for(rb'pager:hello\r?\n')
+        wait_for(rb'SHELL_STATUS:0\r?\n', 5)
+        if b'stopped' not in output:
+            raise RuntimeError('missing timeout message')
+    elif case == 'timeout-tree':
+        code = "import os,signal,time; signal.signal(signal.SIGTERM,signal.SIG_IGN); p=os.fork(); p or os.fork(); print('TREE_PID:%d' % os.getpid(),flush=True); time.sleep(30)"
+        command(slot(py(code), '2s'))
+        wait_for(rb'(?:TREE_PID:\d+\r?\n.*){3}', 4)
+        children.update(int(x) for x in re.findall(rb'TREE_PID:(\d+)', output))
+        if len(children) != 3:
+            raise RuntimeError('missing process in tree')
+        wait_for(rb'SHELL_STATUS:124\r?\n', 5)
+        deadline = time.monotonic() + 2
+        while children and time.monotonic() < deadline:
+            for child_pid in list(children):
+                try: os.kill(child_pid, 0)
+                except ProcessLookupError: children.remove(child_pid)
+            time.sleep(0.05)
+        if children:
+            raise RuntimeError('descendants survived timeout: %r' % children)
     else:
-        raise RuntimeError('terminal session timed out')
+        sig = signal.SIGTERM if case == 'term' else signal.SIGHUP
+        code = "import os,signal,time; signal.signal(%d,lambda *_: exit(37)); print('PARENT_PID:%%d' %% os.getppid(),flush=True); time.sleep(30)" % sig
+        command(slot(py(code)))
+        match = wait_for(rb'PARENT_PID:(\d+)\r?\n')
+        os.kill(int(match.group(1)), sig)
+        wait_for(rb'SHELL_STATUS:37\r?\n')
+    send('echo CALLER_ALIVE\n')
+    wait_for(rb'CALLER_ALIVE\r?\n')
 finally:
-    import re
-    match = re.search(rb'SLOT_PID:(\d+)', output)
-    if match and b'RESULT:' not in output:
-        try: os.killpg(int(match.group(1)), signal.SIGKILL)
+    os.close(master)
+    for child_pid in children:
+        try: os.kill(child_pid, signal.SIGKILL)
         except ProcessLookupError: pass
-    try: os.kill(pid, signal.SIGKILL)
-    except ProcessLookupError: pass
+    if b'CALLER_ALIVE' not in output:
+        for group in groups | {pid}:
+            if group > 0:
+                try: os.killpg(group, signal.SIGKILL)
+                except ProcessLookupError: pass
     os.waitpid(pid, 0)
-    sys.stdout.buffer.write(output)
 `

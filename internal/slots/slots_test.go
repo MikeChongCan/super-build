@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -273,7 +274,12 @@ func TestLimitChanges(t *testing.T) {
 	}
 	limit("[builds]\nmax_parallel = 2\n")
 	m.until("two builds run", func() bool { s := m.status(); return len(s.Running) == 2 && len(s.Waiting) == 2 })
+	timed := m.slotCommand([]string{"--timeout=5s", "--wait-timeout=10s"}, "timed", "echo started")
+	timed.waits()
 	limit("[builds]\nmax_parallel = 0\n")
+	if err := timed.cmd.Wait(); err != nil || timed.stdout.String() != "started\n" {
+		t.Fatalf("disabled limit: %v, stdout %q, stderr %q", err, timed.stdout.String(), timed.stderr.String())
+	}
 	for _, w := range []*build{b, c, d} {
 		w.builds()
 		m.let(w.name)
@@ -671,6 +677,17 @@ func TestExecRequiresSlot(t *testing.T) {
 	cmd := exec.Command(cli, execCommand, filepath.Join(t.TempDir(), "missing"), "echo", "started")
 	if out, err := cmd.Output(); err == nil || cmd.ProcessState.ExitCode() != model.ExitLockBusy || len(out) != 0 {
 		t.Fatalf("expected refusal without a slot, got %v, stdout %q", err, out)
+	}
+}
+
+func TestExecRejectsOrphan(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "slot-1")
+	write(t, path, "")
+	// A shared lock can succeed even after another build took the slot.
+	// A helper whose original parent is gone must still refuse to start.
+	cmd := exec.Command(cli, execAllCommand, strconv.Itoa(os.Getppid()), path, "--", "echo", "started")
+	if out, err := cmd.Output(); err == nil || cmd.ProcessState.ExitCode() != model.ExitLockBusy || len(out) != 0 {
+		t.Fatalf("orphaned helper: %v, stdout %q", err, out)
 	}
 }
 

@@ -16,6 +16,7 @@ type process struct {
 // first look has to come before the first signal.
 type strays struct {
 	group int
+	root  int           // direct child when the group belongs to the caller
 	known map[int]int64 // start time by pid, because the system uses a pid again
 }
 
@@ -31,7 +32,7 @@ func (s *strays) look() (added []int) {
 		if start, ok := s.known[p.pid]; ok && start == p.start {
 			alive[p.pid] = start
 			family[p.pid] = true
-		} else if p.group == s.group {
+		} else if s.group != 0 && p.group == s.group || p.pid == s.root {
 			family[p.pid] = true
 		}
 	}
@@ -49,8 +50,12 @@ func (s *strays) look() (added []int) {
 	return added
 }
 
-func (s *strays) kill() {
+func (s *strays) kill() error {
 	for pid := range s.known {
 		_ = unix.Kill(pid, unix.SIGKILL)
 	}
+	if s.group != 0 {
+		return unix.Kill(-s.group, unix.SIGKILL)
+	}
+	return nil
 }

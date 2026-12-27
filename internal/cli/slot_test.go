@@ -174,7 +174,16 @@ func TestTimedSlotProcess(t *testing.T) {
 		})
 	}
 
-	t.Run("killed parent retains slot", func(t *testing.T) {
+	t.Run("missing command", func(t *testing.T) {
+		code, stdout, _ := run("slot", "--alone", "--", "no-such-command")
+		var got model.Result
+		if err := json.Unmarshal([]byte(stdout), &got); err != nil || got.ErrorCode != model.CodeUsage || code != model.ExitUsage {
+			t.Fatalf("exit %d, stdout %q", code, stdout)
+		}
+	})
+
+	t.Run("killed parent retains all slots", func(t *testing.T) {
+		t.Setenv("SUPER_BUILD_MAX_PARALLEL", "2")
 		dir := t.TempDir()
 		ready, release := filepath.Join(dir, "ready"), filepath.Join(dir, "release")
 		out, err := os.Create(filepath.Join(dir, "output"))

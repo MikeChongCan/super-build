@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"strconv"
@@ -229,17 +230,22 @@ func (a *app) runSlot(c *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
+	if timeout > 0 {
+		// The slot helper replaces itself, so it cannot return a CLI usage error.
+		if _, err := exec.LookPath(args[0]); err != nil {
+			return model.Errorf(model.CodeUsage, "start %s: %v", args[0], err)
+		}
+	}
 	env.WarnSettings(a.stderr)
-	slot, err := env.TakeSlot(c.Context(), "slot "+filepath.Base(args[0]), limit, a.alone, a.stderr)
+	opts := env.SlotOptions(limit, a.alone, a.stderr)
+	opts.RequireLock = timeout > 0
+	slot, err := slots.Acquire(c.Context(), opts, "slot "+filepath.Base(args[0]), env.RepoRoot)
 	if err != nil {
 		return err
 	}
 	defer slot.Release()
 	if timeout == 0 {
 		return model.Errorf(model.CodeUsage, "start %s: %v", args[0], slot.Become(args))
-	}
-	if slot == nil && env.Settings.MaxBuilds > 0 {
-		return model.Errorf(model.CodeBusy, "cannot run %s without a build slot", args[0])
 	}
 
 	signals := make(chan os.Signal, 3)
@@ -262,6 +268,11 @@ func (a *app) runSlot(c *cobra.Command, args []string) error {
 	a.exitCode = res.ExitCode
 	if res.TimedOut {
 		fmt.Fprintf(a.stderr, "super-build: %s: stopped %q and its children after %s\n", model.CodeTimeout, args[0], timeout)
+	} else if res.Foreground && res.Signal != 0 {
+		// A shell distinguishes death by Ctrl-C from an ordinary exit 130
+		// when deciding whether to continue a loop.
+		signal.Reset(res.Signal)
+		_ = syscall.Kill(os.Getpid(), res.Signal)
 	}
 	return nil
 }

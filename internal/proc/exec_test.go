@@ -361,3 +361,14 @@ func TestWaitForProcessGroupGoneWaitsWithoutUpperBoundAndLogs(t *testing.T) {
 type writerFunc func([]byte) (int, error)
 
 func (f writerFunc) Write(p []byte) (int, error) { return f(p) }
+
+func TestTimeoutResumesStoppedGroup(t *testing.T) {
+	var out bytes.Buffer
+	res, err := Run(context.Background(), RunOptions{
+		Name: "sh", Args: []string{"-c", `trap 'echo stopped; exit' TERM; kill -STOP $$`},
+		Stdout: &out, Timeout: 500 * time.Millisecond, KillGrace: time.Second,
+	})
+	if err != nil || !res.TimedOut || out.String() != "stopped\n" {
+		t.Fatalf("stopped process did not handle TERM: %+v, %v, stdout %q", res, err, out.String())
+	}
+}

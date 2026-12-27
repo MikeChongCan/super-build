@@ -36,6 +36,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -89,6 +90,8 @@ type Options struct {
 	CI         bool
 	// Alone waits until no other build runs, and no other build starts until this one ends.
 	Alone bool
+	// RequireLock refuses to run on a lock error. An explicit zero limit still disables slots.
+	RequireLock bool
 	// Inherited is the project of the super-build command that started this one, or empty.
 	Inherited string
 	// WaitLimit is the longest time in the line. 0: no limit.
@@ -139,7 +142,7 @@ func inOrder(waiting []record) {
 // Slot is the right to run one build. A nil Slot belongs to a build without a limit.
 type Slot struct {
 	file *os.File
-	// others are the other slots of a build that runs alone. Only super-build holds them, not the build.
+	// others are the other slots of a build that runs alone.
 	others  []*os.File
 	project string
 	self    string
@@ -174,40 +177,66 @@ func (s *Slot) Env() []string {
 	return []string{"SUPER_BUILD_SLOT=" + s.project, "TEST_RUNNER_SUPER_BUILD_SLOT=" + s.project}
 }
 
-const execCommand = "exec-in-slot"
+const (
+	execCommand    = "exec-in-slot"
+	execAllCommand = "exec-in-slots"
+)
 
 // Command returns the command that runs name with args and keeps the slot until name ends.
 func (s *Slot) Command(name string, args []string) (string, []string) {
 	if s == nil || s.self == "" {
 		return name, args
 	}
-	return s.self, append([]string{execCommand, s.file.Name(), name}, args...)
+	argv := []string{execAllCommand, strconv.Itoa(os.Getpid()), s.file.Name()}
+	for _, f := range s.others {
+		argv = append(argv, f.Name())
+	}
+	return s.self, append(append(argv, "--", name), args...)
 }
 
-// Exec does nothing for normal arguments. For the arguments from Command it locks the slot and
-// replaces this process with the build, which then holds the lock. It does not return in that case.
+// Exec locks every assigned slot before replacing this process with the build.
 func Exec(args []string) {
-	if len(args) < 3 || args[0] != execCommand {
+	if len(args) < 3 {
+		return
+	}
+	var paths []string
+	var parent int
+	switch args[0] {
+	case execCommand: // A previous version may still be running during an upgrade.
+		paths, args = args[1:2], args[2:]
+	case execAllCommand:
+		end := slices.Index(args, "--")
+		parent, _ = strconv.Atoi(args[1])
+		if parent <= 0 || end < 3 || end+1 >= len(args) {
+			os.Exit(model.ExitUsage)
+		}
+		paths, args = args[2:end], args[end+1:]
+	default:
 		return
 	}
 	fail := func(code int, err error) {
-		fmt.Fprintf(os.Stderr, "super-build: start %s: %v\n", args[2], err)
+		fmt.Fprintf(os.Stderr, "super-build: start %s: %v\n", args[0], err)
 		os.Exit(code)
 	}
-	// Keep the descriptor across exec. The parent may already be gone, so
-	// never start the command unless this process holds the slot itself.
-	fd, err := unix.Open(args[1], unix.O_RDONLY, 0)
-	if err != nil {
-		fail(model.ExitLockBusy, err)
+	// Keep every descriptor across exec so the command holds the locks itself.
+	for _, path := range paths {
+		fd, err := unix.Open(path, unix.O_RDONLY, 0)
+		if err != nil {
+			fail(model.ExitLockBusy, err)
+		}
+		if ok, err := lock(uintptr(fd), unix.F_RDLCK, buildByte, 1); err != nil {
+			fail(model.ExitLockBusy, err)
+		} else if !ok {
+			fail(model.ExitLockBusy, errors.New("super-build ended, and another build has its slot"))
+		}
 	}
-	if ok, err := lock(uintptr(fd), unix.F_RDLCK, buildByte, 1); err != nil {
-		fail(model.ExitLockBusy, err)
-	} else if !ok {
-		fail(model.ExitLockBusy, errors.New("super-build ended, and another build has its slot"))
+	// Once all locks are held, no other build can claim them even if the parent dies.
+	if parent != 0 && os.Getppid() != parent {
+		fail(model.ExitLockBusy, errors.New("super-build ended before the command could start"))
 	}
-	path, err := exec.LookPath(args[2])
+	path, err := exec.LookPath(args[0])
 	if err == nil {
-		err = unix.Exec(path, args[2:], os.Environ())
+		err = unix.Exec(path, args, os.Environ())
 	}
 	fail(model.ExitUsage, err)
 }
@@ -261,6 +290,9 @@ func Acquire(ctx context.Context, o Options, command, project string) (*Slot, er
 			e.ExitCode = 130
 			return nil, e
 		case err != nil:
+			if o.RequireLock {
+				return nil, model.Errorf(model.CodeBusy, "cannot acquire a build slot: %v", err)
+			}
 			o.Say("warning: this build runs without a limit for parallel builds: %v", err)
 			return nil, nil
 		case slot != nil:
@@ -378,10 +410,12 @@ func (l *line) try(ctx context.Context) (*Slot, error) {
 			return nil, err
 		}
 	}
-	f := l.kept[0]
-	if _, err := lock(f.Fd(), unix.F_UNLCK, buildByte, 1); err != nil {
-		return nil, err
+	for _, f := range l.kept {
+		if _, err := lock(f.Fd(), unix.F_UNLCK, buildByte, 1); err != nil {
+			return nil, err
+		}
 	}
+	f := l.kept[0]
 	slot := &Slot{file: f, others: l.kept[1:], project: l.own.Project, self: l.Self}
 	l.kept = nil
 	return slot, nil
