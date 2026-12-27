@@ -4,6 +4,10 @@ All important changes are in this file. The format is [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+### Fixed
+
+- Swift Testing results on a Mac with the SF Symbols app. Swift Testing prints other symbols there, and super-build read no test: `tests_total` was 0, `failing_tests` was empty, and a test process that ended too early with exit code 0 passed for a finished one.
+
 ## [0.8.0] - 2026-12-26
 
 ### Changed

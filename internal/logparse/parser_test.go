@@ -39,6 +39,9 @@ func TestGoldenLogFixtures(t *testing.T) {
 		// Output of swift test for a small package: inputs, a raw name, a thrown error, skipped tests and
 		// a known issue. Of 9 tests, 4 fail and 2 are skipped.
 		{name: "real_swift_testing_inputs", logFile: "real_swift_testing_inputs.log", exitCode: 1},
+		// The same on a Mac with the SF Symbols app: other symbols, and a warning. Of 8 tests, 3 pass, 3 fail
+		// and 2 are skipped.
+		{name: "real_swift_testing_sf_symbols", logFile: "real_swift_testing_sf_symbols.log", exitCode: 1},
 	}
 
 	for _, tc := range cases {
@@ -195,6 +198,8 @@ func TestSwiftTestingLines(t *testing.T) {
 ━ Test d() recorded a known issue at A.swift:1:2: Expectation failed: false
 ━ Test d() passed after 0.001 seconds with 1 known issue.
 ✔ Test run with 4 tests in 0 suites passed after 0.002 seconds with 1 known issue.`, 1, 0, 3, nil},
+		{"SF Symbols of xcodebuild", "\U001007c8 Test run started.\n\U001007c8 Test a() started.\n\U0010105b Test a() passed after 0.001 seconds.\n" +
+			"\U0010105b Test run with 1 test in 0 suites passed after 0.001 seconds.", 1, 0, 0, nil},
 		{"other lines", `✘ Suite S failed after 0.1 seconds with 1 issue.
 ◇ Test case passing 1 argument x → 1 to a(x:) started.
 ✘ Test case passing 1 argument x → 1 to a(x:) failed after 0.1 seconds with 1 issue.
@@ -246,17 +251,19 @@ func TestUnfinishedTestRuns(t *testing.T) {
 			t.Errorf("%s: %d, %v", name, p.Unfinished(), err)
 		}
 	}
-	// Output of swift test for a package whose second test calls exit(0). The exit code was 0.
-	early, err := os.Open(filepath.Join("testdata", "real_swift_testing_exit.log"))
-	if err != nil {
-		t.Fatal(err)
+	// Output of swift test for a package with a test that calls exit(0), the second one on a Mac with the
+	// SF Symbols app. The exit code was 0.
+	for _, log := range []string{"real_swift_testing_exit.log", "real_swift_testing_sf_symbols_exit.log"} {
+		data, err := os.ReadFile(filepath.Join("testdata", log))
+		if err != nil {
+			t.Fatal(err)
+		}
+		p := New(Options{})
+		if err := p.ParseReader(bytes.NewReader(data)); err != nil || p.Unfinished() != 1 {
+			t.Errorf("%s: %d, %v", log, p.Unfinished(), err)
+		}
 	}
-	defer early.Close()
-	p := New(Options{})
-	if err := p.ParseReader(early); err != nil || p.Unfinished() != 1 {
-		t.Errorf("exit(0) in a test: %d, %v", p.Unfinished(), err)
-	}
-	for _, log := range []string{"real_swift_testing_inputs.log", "real_test_file_path.log", "swift_testing_failure.log"} {
+	for _, log := range []string{"real_swift_testing_inputs.log", "real_swift_testing_sf_symbols.log", "real_test_file_path.log", "swift_testing_failure.log"} {
 		data, err := os.ReadFile(filepath.Join("testdata", log))
 		if err != nil {
 			t.Fatal(err)

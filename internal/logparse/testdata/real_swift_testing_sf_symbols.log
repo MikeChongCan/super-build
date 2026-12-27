@@ -1,0 +1,35 @@
+Test Suite 'All tests' started at 2026-12-27 04:54:36.403.
+Test Suite 'All tests' passed at 2026-12-27 04:54:36.404.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+􀟈  Test run started.
+􀄵  Testing Library Version: 2503
+􀄵  Target Platform: arm64e-apple-macos14.0
+􀟈  Test passes() started.
+􀟈  Test hasAKnownIssue() started.
+􀙟  Test endsTheProcess() skipped.
+􀟈  Test fails() started.
+􀙟  Test isSkipped() skipped: "not ready"
+􀟈  Test hasAWarning() started.
+􀟈  Test throwsAnError() started.
+􀟈  Test hasInputs(x:) started.
+􁁛  Test passes() passed after 0.001 seconds.
+􀇿  Test hasAWarning() recorded a warning at SampleTests.swift:10:40: Issue recorded
+􀄵  only a warning
+􁁛  Test hasAWarning() passed after 0.001 seconds with 1 warning.
+􀟈  Test case passing 1 argument x → 1 to hasInputs(x:) started.
+􀟈  Test case passing 1 argument x → 2 to hasInputs(x:) started.
+􀢂  Test hasAKnownIssue() recorded a known issue at SampleTests.swift:8:48: Expectation failed: 1 == 2
+􀄵  1 == 2 → false
+􀢂  Test hasAKnownIssue() passed after 0.001 seconds with 1 known issue.
+􀢄  Test fails() recorded an issue at SampleTests.swift:5:22: Expectation failed: 1 == 2
+􀄵  1 == 2 → false
+􀢄  Test hasInputs(x:) recorded an issue with 1 argument x → 2 at SampleTests.swift:9:51: Expectation failed: x == 1
+􀄵  x == 1 → false
+􀄵    x → 2
+􀢄  Test fails() failed after 0.001 seconds with 1 issue.
+􀢄  Test hasInputs(x:) with 2 test cases failed after 0.001 seconds with 1 issue.
+􀢄  Test throwsAnError() recorded an issue at SampleTests.swift:6:2: Caught error: Error Domain=NSCocoaErrorDomain Code=4 "The file doesn’t exist."
+􀢄  Test throwsAnError() failed after 0.005 seconds with 1 issue.
+􀢄  Test run with 8 tests in 0 suites failed after 0.005 seconds with 5 issues (including 1 warning and 1 known issue).
+Note: Some test targets reported failures:
+  - SampleTests (Swift Testing)

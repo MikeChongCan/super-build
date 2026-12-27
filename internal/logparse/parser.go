@@ -30,6 +30,17 @@ const swiftTestInputs = `(?: with \d+ arguments? (?:"(?:[^"\\]|\\.)*"|[^"])*?)?`
 // spaces between backticks.
 const swiftTestName = `(?:"(.+?)"|((?:` + "`[^`]+`" + `)?\S+))`
 
+// The symbols at the start of a Swift Testing line, for a regexp class. The second one of each is the
+// SF Symbols character. Swift Testing prints it when the SF Symbols app is installed on the Mac:
+// swift test with two spaces after it, xcodebuild with one.
+const (
+	symbolDefault = `◇\x{1007C8}`
+	symbolSkip    = `➜\x{10065F}`
+	symbolPass    = `✔\x{10105B}`
+	symbolKnown   = `━\x{100882}`
+	symbolFail    = `✘\x{100884}`
+)
+
 var (
 	// file:line:col: error|fatal error|warning: message
 	reDiagCol = regexp.MustCompile(`^(.+?):(\d+):(\d+):\s*(fatal error|error|warning):\s*(.+)$`)
@@ -45,16 +56,16 @@ var (
 	// Swift Testing pass/fail/skip/issue lines
 	// The formats are those of Event.HumanReadableOutputRecorder in swift-testing. A test
 	// with several inputs has "with 2 test cases" and "with 1 argument x → 1" in its lines.
-	reSwiftTestingEnd   = regexp.MustCompile(`[✔✘➜━] Test ` + swiftTestName + `(?: with \d+ test cases?)? (passed|failed|was cancelled) after ([0-9.]+) seconds`)
-	reSwiftTestingSkip  = regexp.MustCompile(`[➜◇] Test ` + swiftTestName + ` skipped`)
-	reSwiftTestingIssue = regexp.MustCompile(`✘ Test ` + swiftTestName + ` recorded an issue` + swiftTestInputs + ` at ([^:\s]+):(\d+)(?::\d+)?:\s*(.+)$`)
+	reSwiftTestingEnd   = regexp.MustCompile(`[` + symbolPass + symbolFail + symbolSkip + symbolKnown + `] +Test ` + swiftTestName + `(?: with \d+ test cases?)? (passed|failed|was cancelled) after ([0-9.]+) seconds`)
+	reSwiftTestingSkip  = regexp.MustCompile(`[` + symbolSkip + symbolDefault + `] +Test ` + swiftTestName + ` skipped`)
+	reSwiftTestingIssue = regexp.MustCompile(`[` + symbolFail + `] +Test ` + swiftTestName + ` recorded an issue` + swiftTestInputs + ` at ([^:\s]+):(\d+)(?::\d+)?:\s*(.+)$`)
 	// An issue without a source location, for example a thrown error.
-	reSwiftTestingNoLoc = regexp.MustCompile(`✘ Test ` + swiftTestName + ` recorded an issue` + swiftTestInputs + `: (.+)$`)
-	reSwiftTestingRun   = regexp.MustCompile(`(?:✔|✘) Test run with (\d+) tests? in \d+ suites? (passed|failed) after [0-9.]+ seconds(?: with (\d+) issues?)?`)
+	reSwiftTestingNoLoc = regexp.MustCompile(`[` + symbolFail + `] +Test ` + swiftTestName + ` recorded an issue` + swiftTestInputs + `: (.+)$`)
+	reSwiftTestingRun   = regexp.MustCompile(`[` + symbolPass + symbolFail + `] +Test run with (\d+) tests? in \d+ suites? (passed|failed) after [0-9.]+ seconds(?: with (\d+) issues?)?`)
 
 	// The first and the last line of a test process, for Unfinished.
-	reTestRunStart = regexp.MustCompile(`◇ Test run started\.|Test Suite '(?:All|Selected) tests' started at `)
-	reTestRunEnd   = regexp.MustCompile(`[✔✘━] Test run with \d+ tests?\b.* (?:passed|failed) after |Test Suite '(?:All|Selected) tests' (?:passed|failed) at `)
+	reTestRunStart = regexp.MustCompile(`[` + symbolDefault + `] +Test run started\.|Test Suite '(?:All|Selected) tests' started at `)
+	reTestRunEnd   = regexp.MustCompile(`[` + symbolPass + symbolFail + symbolKnown + `] +Test run with \d+ tests?\b.* (?:passed|failed) after |Test Suite '(?:All|Selected) tests' (?:passed|failed) at `)
 
 	// Linker / CodeSign / xcodebuild top-level errors
 	reUndefSymbols = regexp.MustCompile(`^Undefined symbols(?: for architecture ([^:]+))?:`)
