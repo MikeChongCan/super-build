@@ -4,6 +4,8 @@ All important changes are in this file. The format is [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-27
+
 ### Added
 
 - Set `[builds] max_turn` or `SUPER_BUILD_MAX_TURN` to limit one turn of a local build. Without `--timeout` it also cuts a longer project test limit or `--alone` limit. The run starts, and the start line says so. Shorter limits stay. CI jobs, nested commands and `max_parallel = 0` skip this setting.
