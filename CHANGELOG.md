@@ -4,6 +4,8 @@ All important changes are in this file. The format is [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-27
+
 ### Added
 
 - `[builds] extra_builds` (`SUPER_BUILD_EXTRA_BUILDS`) can add up to N places when load, memory and running-build age stay within the documented thresholds for 10 seconds. It is off by default and does not apply with `max_parallel = 0`.
