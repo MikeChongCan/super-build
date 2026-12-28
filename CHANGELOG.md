@@ -6,7 +6,7 @@ All important changes are in this file. The format is [Keep a Changelog](https:/
 
 ### Fixed
 
-- `target.platform` of `spm build` and `spm test` names the platform of `--triple` or `--swift-sdk`, for example `ios-device`. Before, a cross build on Linux said `linux`, and on a Mac `macos`. It is left out when the name does not say the platform.
+- `target.platform` of `spm build` and `spm test` names the platform of `--triple` or `--swift-sdk`, for example `ios-device`. Before, a cross build on Linux said `linux`, and on a Mac `macos`. It is left out for other platforms, for example tvOS, and when the name does not say the platform.
 
 ## [0.11.0] - 2026-12-28
 

@@ -53,7 +53,8 @@ func findTool(env *xcode.Env, req RunRequest) (t tool, err error) {
 }
 
 // targetPlatform returns the platform that --triple or --swift-sdk names, and host without them.
-// It is empty when the name does not say the platform, for example a Swift SDK artifact ID.
+// It is empty for other platforms, and when the name does not say one, for example a Swift SDK
+// artifact ID.
 func targetPlatform(req RunRequest, host string) string {
 	target := cmp.Or(flagValue(req.ExtraArgs, "--triple"), req.Triple, flagValue(req.ExtraArgs, "--swift-sdk"))
 	switch {
