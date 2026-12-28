@@ -67,7 +67,7 @@ super-build xcode build --scheme App --configuration Release -- -quiet
 
 - `macro_not_trusted`: Xcode wants approval for a macro or plugin. Ask the user before you use `--skip-macro-validation` or `--skip-plugin-validation`.
 - A test cannot open a file and the path starts with `/^wt`: the test uses `#filePath`. Set `prefix_mapping = false` for the scheme in `.super-build.toml`. The hit rate gets lower.
-- `xcode run` on a simulator or device: use `--device NAME`. `--destination` works only with `id=`.
+- `xcode run` on a simulator or device: use `--device NAME`. `--destination` works only with `id=`. Before `xcode test` and `xcode run`, simulators are slimmed: background services go off to save memory, and `simulator_slim.disabled` lists them. When push, StoreKit, HealthKit or photos fail only there, add what the app needs to `.super-build.toml`, for example `keep = ["store"]` under `[simulator]` (names: `simslim profiles`). When `hints` says that `simslim` is not installed, ask the user if you may run `brew install mobai-app/tap/simslim`. If the user says no, set `slim = false` under `[simulator]` in `~/.config/super-build/config.toml`.
 - `--dry-run` starts no xcodebuild, so it needs `--platform` when the config has none. Arguments like `-skipPackageUpdates` need it too.
 - `path_has_space`: move the worktree to a path without spaces.
 - Low disk space: `super-build cache status`, then `super-build cache clean`.

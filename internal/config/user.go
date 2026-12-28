@@ -26,6 +26,12 @@ type User struct {
 	Trust  UserTrust  `toml:"trust" json:"trust,omitzero"`
 	Builds UserBuilds `toml:"builds" json:"builds,omitzero"`
 	SPM    UserSPM    `toml:"spm" json:"spm,omitzero"`
+
+	Simulator UserSimulator `toml:"simulator" json:"simulator,omitzero"`
+}
+
+type UserSimulator struct {
+	Slim *bool `toml:"slim" json:"slim,omitempty" jsonschema:"Before xcode test and xcode run, turn off simulator background services with simslim to save memory. Default true"`
 }
 
 type UserSPM struct {
@@ -84,6 +90,7 @@ type Settings struct {
 	SkipMacroValidation  bool
 	SkipPluginValidation bool
 	SPMBuildDir          string // package or cache
+	SlimSimulators       bool
 
 	MaxBuilds      int // builds at the same time; 0: no limit
 	ExtraBuilds    int
@@ -184,6 +191,7 @@ var EnvInfos = []EnvInfo{
 		s.SPMBuildDir = mode
 		return nil
 	}),
+	envVar("SUPER_BUILD_SLIM_SIMULATORS", "Overrides [simulator] slim", setBool(func(s *Settings) *bool { return &s.SlimSimulators })),
 	envVar("SUPER_BUILD_MAX_PARALLEL", "Overrides [builds] max_parallel", setInt(func(s *Settings) *int { return &s.MaxBuilds })),
 	envVar("SUPER_BUILD_EXTRA_BUILDS", "Overrides [builds] extra_builds", setInt(func(s *Settings) *int { return &s.ExtraBuilds })),
 	envVar("SUPER_BUILD_MAX_PER_PROJECT", "Overrides [builds] max_per_project", setInt(func(s *Settings) *int { return &s.MaxPerProject })),
@@ -246,6 +254,7 @@ func LoadSettings(getenv func(string) string) (Settings, error) {
 		CacheRoot:      filepath.Join(getenv("HOME"), "Library", "Caches", "super-build"),
 		Limits:         Limits{CASLimitGB: 60, CASMaxGB: 100, HostToolsMaxGB: 10, MaxTotalGB: 200, MinFreeGB: 40, MaxIdleDays: 14},
 		SPMBuildDir:    SPMBuildDirPackage,
+		SlimSimulators: true,
 		XcodeSearchDir: "/Applications",
 		Configuration:  "Debug",
 		AutoClean:      getenv("CI") != "true",
@@ -319,6 +328,9 @@ func LoadSettings(getenv func(string) string) (Settings, error) {
 	}
 	if u.Trust.SkipPluginValidation != nil {
 		s.SkipPluginValidation = *u.Trust.SkipPluginValidation
+	}
+	if u.Simulator.Slim != nil {
+		s.SlimSimulators = *u.Simulator.Slim
 	}
 	if u.SPM.BuildDir != nil {
 		mode, err := parseSPMBuildDir(*u.SPM.BuildDir)

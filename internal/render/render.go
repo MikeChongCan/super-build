@@ -128,6 +128,9 @@ func build(p *printer, r *model.Result) {
 	if h := r.HostTools; h != nil {
 		p.line("host tools: %s (%s)", h.State, h.Reason)
 	}
+	if s := r.SimulatorSlim; s != nil {
+		p.line("simulator: %s (%s)", s.State, s.Reason)
+	}
 	if r.Paths != nil {
 		for _, f := range [][2]string{{"app", r.Paths.AppPath}, {"products", r.Paths.ProductsDir}, {"scratch", r.Paths.ScratchPath}, {"log", r.Paths.RawLogPath}} {
 			if f[1] != "" {

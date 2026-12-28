@@ -321,6 +321,7 @@ func TestSchema(t *testing.T) {
 	}
 	for _, key := range []string{`"--reason"`, `"max_turn"`, `"SUPER_BUILD_MAX_TURN"`, `"limit_sec"`, `"turn_limit"`, `"extra_builds"`, `"max_per_project"`, `"SUPER_BUILD_EXTRA_BUILDS"`, `"SUPER_BUILD_MAX_PER_PROJECT"`,
 		`"SUPER_BUILD_NO_EXTRA"`, `"SUPER_BUILD_NO_PROJECT_LIMIT"`, `"no_extra"`, `"no_project_limit"`,
+		`"SUPER_BUILD_SLIM_SIMULATORS"`, `"slim"`, `"keep"`, `"simulator_slim"`,
 	} {
 		if !strings.Contains(out, key) {
 			t.Errorf("schema missing %s", key)
