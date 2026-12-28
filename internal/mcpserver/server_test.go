@@ -141,7 +141,7 @@ func TestToolList(t *testing.T) {
 	want := []string{
 		"app_stop", "cache_clean", "cache_status", "doctor", "job_cancel", "job_start", "job_status", "spm_build", "spm_test",
 		"targets_list", "xcode_app_path", "xcode_build", "xcode_build_for_testing", "xcode_clean", "xcode_run", "xcode_test",
-		"xcode_test_without_building",
+		"xcode_test_without_building", "xtool_build",
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("tools = %v", got)
@@ -181,8 +181,12 @@ func TestToolArgumentsAreCLIFlags(t *testing.T) {
 			"app_path": "/a", "args": []string{"--x"}, "env": map[string]string{"B": "2", "A": "1"}, "log_duration_sec": 0,
 			"launch_timeout_sec": 5, "log_predicate": "p", "stop_after": true,
 		}),
-		"spm_build":    with(spm, map[string]any{"target": "T"}),
-		"spm_test":     with(spm, map[string]any{"filter": "F", "skip": "S"}),
+		"spm_build": with(spm, map[string]any{"target": "T"}),
+		"spm_test":  with(spm, map[string]any{"filter": "F", "skip": "S"}),
+		"xtool_build": {
+			"repo_root": "/r", "package": "P", "package_path": "p", "configuration": "release", "triple": "t", "ipa": true, "sign": true,
+			"dry_run": true, "extra_args": []string{"-v"}, "timeout_sec": 5, "reason": "large test run",
+		},
 		"targets_list": {"repo_root": "/r"}, "doctor": {"repo_root": "/r"}, "cache_status": {},
 		"app_stop":    {"pid": 1, "bundle_id": "com.example.App"},
 		"cache_clean": {"dry_run": true, "min_free_gb": 0, "max_total_gb": 1, "max_idle_days": 2, "cas_max_gb": 3, "host_tools_max_gb": 4},
@@ -401,7 +405,7 @@ func TestStdioHasOnlyTheProtocolOnStdout(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer session.Close()
-	if tools, err := session.ListTools(ctx, nil); err != nil || len(tools.Tools) != 17 {
+	if tools, err := session.ListTools(ctx, nil); err != nil || len(tools.Tools) != 18 {
 		t.Errorf("%+v, %v", tools, err)
 	}
 }

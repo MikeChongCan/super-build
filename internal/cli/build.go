@@ -146,27 +146,11 @@ func (a *app) spmCmd() *cobra.Command {
 		sub := &cobra.Command{
 			Use: action + " [-- swift arguments]", Short: "Run swift " + action + " for one package", Args: onlyAfterDash,
 			RunE: a.work("spm_"+action, func(c *cobra.Command, args []string) (*model.Result, error) {
-				var err error
-				if req.Timeout, err = a.duration("--timeout", a.timeout); err != nil {
-					return nil, err
-				}
-				if req.WaitTimeout, err = a.duration("--wait-timeout", a.waitTimeout); err != nil {
-					return nil, err
-				}
-				req.ExtraArgs = args
-				req.Alone = a.alone
-				req.TimeoutSet, req.Reason = c.Flags().Changed("timeout"), a.reason
-				env, err := a.env()
-				if err != nil {
-					return nil, err
-				}
-				return spm.Execute(c.Context(), env, req, a.stderr), nil
+				return a.runPackage(c, &req, args)
 			}),
 		}
 		f := sub.Flags()
-		f.StringVar(&req.LogPath, "log", "", "path of the raw log (default: in the cache folder)")
-		f.StringVar(&req.Package, "package", "", "package name in packages_dir of .super-build.toml")
-		f.StringVar(&req.PackagePath, "package-path", "", "package folder, relative to the repository root")
+		packageFlags(f, &req)
 		if action == "build" {
 			f.StringVar(&req.Target, "target", "", "build only this target")
 		} else {
@@ -180,6 +164,54 @@ func (a *app) spmCmd() *cobra.Command {
 		cmd.AddCommand(sub)
 	}
 	return cmd
+}
+
+func (a *app) xtoolCmd() *cobra.Command {
+	cmd := &cobra.Command{Use: "xtool", Short: "Build iOS apps from Swift packages with xtool, also on Linux"}
+	req := spm.RunRequest{Action: spm.ActionApp}
+	build := &cobra.Command{
+		Use: "build [-- xtool arguments]", Short: "Run xtool dev build for one package", Args: onlyAfterDash,
+		Long: `Run xtool dev build for one package, with the slots, logs and results of super-build.
+
+It needs xtool (https://xtool.sh) and, on Linux, its Darwin SDK: xtool setup. The app is in
+paths.app_path. To put it on a device: xtool install PATH.`,
+		RunE: a.work("xtool_build", func(c *cobra.Command, args []string) (*model.Result, error) {
+			return a.runPackage(c, &req, args)
+		}),
+	}
+	f := build.Flags()
+	packageFlags(f, &req)
+	f.StringVar(&req.Configuration, "configuration", "", "debug or release (default: debug)")
+	f.StringVar(&req.Triple, "triple", "", "target triple (default: arm64-apple-ios)")
+	f.BoolVar(&req.IPA, "ipa", false, "make an .ipa file instead of an .app folder")
+	f.BoolVar(&req.Sign, "sign", false, "sign the app; needs xtool auth login first")
+	f.BoolVar(&req.DryRun, "dry-run", false, "print the xtool command and run nothing")
+	cmd.AddCommand(build)
+	return cmd
+}
+
+func packageFlags(f *pflag.FlagSet, req *spm.RunRequest) {
+	f.StringVar(&req.LogPath, "log", "", "path of the raw log (default: in the cache folder)")
+	f.StringVar(&req.Package, "package", "", "package name in packages_dir of .super-build.toml")
+	f.StringVar(&req.PackagePath, "package-path", "", "package folder, relative to the repository root")
+}
+
+func (a *app) runPackage(c *cobra.Command, req *spm.RunRequest, args []string) (*model.Result, error) {
+	var err error
+	if req.Timeout, err = a.duration("--timeout", a.timeout); err != nil {
+		return nil, err
+	}
+	if req.WaitTimeout, err = a.duration("--wait-timeout", a.waitTimeout); err != nil {
+		return nil, err
+	}
+	req.ExtraArgs = args
+	req.Alone = a.alone
+	req.TimeoutSet, req.Reason = c.Flags().Changed("timeout"), a.reason
+	env, err := a.env()
+	if err != nil {
+		return nil, err
+	}
+	return spm.Execute(c.Context(), env, *req, a.stderr), nil
 }
 
 // slotCmd runs a build that does not use super-build inside the same limit.

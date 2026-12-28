@@ -229,6 +229,9 @@ func (r *run) execute(ctx context.Context, start time.Time) error {
 // prepare finds the Xcode, the target and all paths. It changes nothing except the platform record.
 func (r *run) prepare(ctx context.Context) (err error) {
 	env, req, s := r.env, r.req, r.env.Settings
+	if err := NeedXcode(env); err != nil {
+		return err
+	}
 	if r.target, err = ResolveTarget(env, req.TargetRequest); err != nil {
 		return err
 	}

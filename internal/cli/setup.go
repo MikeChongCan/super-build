@@ -50,6 +50,9 @@ func (a *app) initCmd() *cobra.Command {
 				return nil, model.Errorf(model.CodeUsage, "%s is outside the repository", t.Rel)
 			}
 			if t.Platform == "" {
+				if err := xcode.NeedXcode(env); err != nil {
+					return nil, err
+				}
 				sel, err := xcode.SelectXcode(env)
 				if err != nil {
 					return nil, err
@@ -75,7 +78,10 @@ func (a *app) initCmd() *cobra.Command {
 				return nil, err
 			}
 			r.OK, r.Message = true, "wrote "+path
-			r.NextSteps = []string{"super-build xcode build", "git add " + config.ProjectFile}
+			r.NextSteps = []string{"git add " + config.ProjectFile}
+			if xcode.NeedXcode(env) == nil {
+				r.NextSteps = append([]string{"super-build xcode build"}, r.NextSteps...)
+			}
 			return r, nil
 		}),
 	}

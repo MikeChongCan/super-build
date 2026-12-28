@@ -1,6 +1,6 @@
 # Instructions for changing this code
 
-super-build runs `xcodebuild` and `swift` so that git worktrees share one compilation cache. `README.md` explains the idea.
+super-build runs `xcodebuild`, `swift` and `xtool` so that git worktrees share one compilation cache. `README.md` explains the idea.
 
 ## Checks
 
@@ -14,6 +14,8 @@ go test -race ./internal/cache ./internal/mcpserver
 scripts/e2e.sh
 ```
 
+After a change that Linux can notice, also run `GOOS=linux go vet ./...`, and `go test ./...` and `scripts/e2e-linux.sh` on Linux with Swift. `XTOOL=1 scripts/e2e-linux.sh` also builds an iOS app and needs xtool with its SDK.
+
 Also run `shellcheck install.sh scripts/*.sh` after a change of a script, and `actionlint` after a change of a workflow.
 
 ## Code
@@ -26,12 +28,13 @@ Also run `shellcheck install.sh scripts/*.sh` after a change of a script, and `a
 | `internal/model` | Result JSON, exit codes, error codes |
 | `internal/config` | Project config, user config, environment |
 | `internal/xcode` | Project discovery, build settings, host tools, `xcodebuild` |
-| `internal/spm` | `swift build` and `swift test` |
+| `internal/spm` | `swift build`, `swift test` and `xtool dev build` |
 | `internal/cache` | Cache folders, locks, deletion |
 | `internal/slots` | Limit for builds at the same time, and the line for it |
 | `internal/logparse` | Parser for the output of `xcodebuild` and `swift` |
 | `internal/device` | Start and stop apps on a Mac, simulator or device |
 | `internal/skill` | `skill install` |
+| `internal/update` | `update`. It runs the `install.sh` that `install.go` embeds |
 | `skills/super-build` | The SKILL.md for users of super-build. The binary contains it |
 | `install.sh` | Installs the latest release. `README.md` and the skill link to it on `main` |
 

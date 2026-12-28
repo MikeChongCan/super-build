@@ -14,13 +14,13 @@ super-build runs `xcodebuild` with settings that make these keys equal. A new wo
 
 ## Install
 
-super-build is one binary for macOS. This installs the latest version from [GitHub Releases](https://github.com/MikeChongCan/super-build/releases/latest):
+super-build is one binary for macOS and Linux. On Windows, use it in [WSL](https://learn.microsoft.com/windows/wsl/install). This installs the latest version from [GitHub Releases](https://github.com/MikeChongCan/super-build/releases/latest):
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/MikeChongCan/super-build/main/install.sh | bash
 ```
 
-[`install.sh`](install.sh) selects the archive for your Mac, checks its SHA-256 and writes `~/.local/bin/super-build`. It needs no `sudo`.
+[`install.sh`](install.sh) selects the archive for your system, checks its SHA-256 and writes `~/.local/bin/super-build`. It needs no `sudo`.
 
 To update, run `super-build update`. It runs the same installer for the folder of the `super-build` that you use, and does nothing when you have the latest release. `super-build update --check` only looks. `super-build update 0.10.0` installs that version. Versions before 0.11.0 do not have this command: run the installer again.
 
@@ -29,7 +29,7 @@ To update, run `super-build update`. It runs the same installer for the folder o
 
 - **Other folder or version:** `curl -fsSL https://raw.githubusercontent.com/MikeChongCan/super-build/main/install.sh | SUPER_BUILD_INSTALL_DIR="$HOME/bin" bash -s -- 0.1.0`
 - **Go 1.27 or newer:** `go install github.com/MikeChongCan/super-build/cmd/super-build@latest`. Make sure that `$(go env GOPATH)/bin` is in your `PATH`.
-- **By hand:** get the archive for `arm64` (Apple silicon) or `amd64` (Intel) and `checksums.txt` from the [latest release](https://github.com/MikeChongCan/super-build/releases/latest). Run `shasum -a 256 -c checksums.txt --ignore-missing` before you open the archive. The binaries are not notarized yet, so macOS blocks the first start of a binary that you downloaded with a browser. The other ways do not have this problem.
+- **By hand:** get the archive for your system (`darwin` is macOS) and processor (`arm64` or `amd64`) and `checksums.txt` from the [latest release](https://github.com/MikeChongCan/super-build/releases/latest). Run `shasum -a 256 -c checksums.txt --ignore-missing` before you open the archive. The binaries are not notarized yet, so macOS blocks the first start of a binary that you downloaded with a browser. The other ways do not have this problem.
 - **Source:** clone this repository and run `go build ./cmd/super-build`.
 
 </details>
@@ -91,7 +91,7 @@ npx skills add MikeChongCan/super-build    # for Claude Code, Codex, Cursor and 
 
 ### MCP
 
-Use the CLI when your agent has a shell. For an agent without one, `super-build mcp` is an MCP server with the same functions as 17 tools.
+Use the CLI when your agent has a shell. For an agent without one, `super-build mcp` is an MCP server with the same functions as 18 tools.
 
 ## Measured
 
@@ -158,9 +158,33 @@ A simulator starts about 200 processes, and most apps do not need most of them. 
 - **Not covered:** the clones that `xcodebuild` makes for parallel tests, and a `--destination` without `id=`. Clones start with all services.
 - **Turn it off** with `slim = false` under `[simulator]` in the user config, or with `SUPER_BUILD_SLIM_SIMULATORS=false`.
 
+## Linux and Windows
+
+On Linux, and on Windows in WSL, these commands work:
+
+| Command | What it does |
+| --- | --- |
+| `super-build spm build`, `super-build spm test` | Runs the `swift` in your `PATH` |
+| `super-build xtool build` | Builds an iOS app from a Swift package with [xtool](https://xtool.sh) |
+| `super-build slot -- COMMAND` | Runs any other build in the same line |
+
+They have the same slots, time limits, logs and JSON results as on a Mac. `super-build doctor` shows if `swift` and `xtool` are there.
+
+```sh
+super-build xtool build                      # paths.app_path in the result has the app
+super-build xtool build --configuration release --ipa
+xtool install PATH                           # put it on an iPhone; needs xtool auth
+```
+
+- **Set up xtool first:** [install it](https://xtool.sh) and run `xtool setup`. It needs Swift 6.4 and an `Xcode.xip` that you download from Apple. super-build does not install them. `xtool build` works on a Mac too.
+- **Only Swift packages.** An `.xcodeproj` or `.xcworkspace` needs a Mac.
+- **No shared compilation cache.** Each worktree compiles on its own. The hit rates in this document are for `xcode` commands on a Mac.
+- **Folders:** the cache is in `~/.cache/super-build`, and the slots are in `~/.local/state/super-build/slots`. `XDG_CACHE_HOME` and `XDG_STATE_HOME` change them.
+- **Extra places** (`extra_builds`) need a load below 40% of the cores and 40% of the memory available.
+
 ## Limits
 
-- **macOS only.**
+- **Without a Mac** there is no `xcodebuild`, so the `xcode` commands and the shared compilation cache need macOS. See [Linux and Windows](#linux-and-windows) for what works there.
 - **Xcode 27 or newer** for the full function. Older versions can build, but the cache can have no effect. Tested with Xcode 27.3.
 - **`#filePath`** is `/^wt/…` at run time. A test that opens files next to its source file fails. Set `prefix_mapping = false` for this scheme. The hit rate in other worktrees gets lower.
 - **No spaces** in the path of the worktree or the cache. Such a path works only with `prefix_mapping = false`.

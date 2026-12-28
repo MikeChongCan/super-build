@@ -20,6 +20,7 @@ const (
 	CodePlatform          ErrorCode = "platform_unsupported"
 	CodeSimulatorNotFound ErrorCode = "simulator_not_found"
 	CodeXcodeNotFound     ErrorCode = "xcode_not_found"
+	CodeToolNotFound      ErrorCode = "tool_not_found"
 	CodePathHasSpace      ErrorCode = "path_has_space"
 	CodeCacheLayout       ErrorCode = "cache_layout"
 	CodeBusy              ErrorCode = "busy"
@@ -68,6 +69,7 @@ var ErrorInfos = []ErrorInfo{
 	{CodePlatform, ExitUsage, "The platform is not known, or super-build does not support it.", []string{"super-build targets list"}},
 	{CodeSimulatorNotFound, ExitUsage, "No simulator or device matches.", []string{"super-build targets list"}},
 	{CodeXcodeNotFound, ExitUsage, "No usable Xcode.", []string{"super-build doctor"}},
+	{CodeToolNotFound, ExitUsage, "A program that this command needs is not in PATH, for example swift or xtool.", []string{"super-build doctor"}},
 	{CodePathHasSpace, ExitUsage, "A path has a space, and path mapping cannot work with spaces.", []string{"Move the worktree to a path without spaces, or set `prefix_mapping = false` for the scheme in .super-build.toml"}},
 	{CodeCacheLayout, ExitUsage, "Cache folders overlap, or the cache folder cannot be used.", []string{"super-build doctor"}},
 	{CodeBusy, ExitLockBusy, "Another super-build process uses the same folder.", []string{"Wait for the other run to finish, then run the same command again"}},
@@ -86,7 +88,7 @@ var ErrorInfos = []ErrorInfo{
 	{CodeDoctorFailed, ExitFailure, "`doctor` found a problem that stops builds.", []string{"super-build doctor"}},
 	{CodeJobNotFound, ExitUsage, "The MCP server has no job with this id.", []string{"Start a new job with the job_start tool"}},
 	{CodeBinaryChanged, ExitFailure, "The super-build binary changed while its MCP server ran.", []string{"Restart the super-build MCP server in your client"}},
-	{CodeUpdateFailed, ExitFailure, "`update` did not install the release.", []string{"Read `message`, fix the problem, then run: super-build update", "Or install by hand: https://github.com/MikeChongCan/super-build#install"}},
+	{CodeUpdateFailed, ExitFailure, "`update` could not install the release, or the new binary does not work. `update.changed` says whether the file is new.", []string{"Read `message`, fix the problem, then run: super-build update", "Or install by hand: https://github.com/MikeChongCan/super-build#install"}},
 	{CodeChild, ChildExitCode, "A child super-build process ended without a JSON result.", []string{"super-build doctor"}},
 	{CodeInternal, ExitFailure, "An unexpected error, for example a file system error.", []string{"super-build doctor"}},
 }

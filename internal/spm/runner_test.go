@@ -40,6 +40,7 @@ func newEnv(t *testing.T, swift string) *xcode.Env {
 	write(t, filepath.Join(repo, "Packages", "README"), "")
 	write(t, filepath.Join(tmp, "dev", "usr", "bin", "xcodebuild"), "")
 	write(t, filepath.Join(tmp, "bin", "xcrun"), "#!/bin/sh\n"+swift+"\n")
+	write(t, filepath.Join(tmp, "bin", "swift"), "#!/bin/sh\nexec xcrun swift \"$@\"\n") // Linux has no xcrun
 	t.Setenv("PATH", filepath.Join(tmp, "bin")+":/usr/bin:/bin")
 	t.Setenv("SUPER_BUILD_KILL_GRACE_MS", "200")
 	env, err := xcode.Load(config.Settings{CacheRoot: filepath.Join(tmp, "cache"), DeveloperDir: filepath.Join(tmp, "dev"), TailLines: 40}, repo)
@@ -92,7 +93,7 @@ func TestFindPackage(t *testing.T) {
 func TestArguments(t *testing.T) {
 	env := newEnv(t, "exit 1")
 	r := run(env, RunRequest{Action: "build", Package: "One", Target: "T", Triple: "x", BuildSystem: "native", Jobs: 6, ExtraArgs: []string{"-v"}, DryRun: true})
-	if got := strings.Join(r.DryRun.Command, " "); !r.OK || got != "xcrun swift build --target T --triple x --build-system native --jobs 6 -v" {
+	if got := strings.TrimPrefix(strings.Join(r.DryRun.Command, " "), "xcrun "); !r.OK || got != "swift build --target T --triple x --build-system native --jobs 6 -v" {
 		t.Errorf("%s", got)
 	}
 }
@@ -113,7 +114,7 @@ esac`)
 		t.Errorf("pass: %+v %+v", r, r.Summary)
 	}
 	data, _ := os.ReadFile(r.Paths.RawLogPath)
-	if !strings.Contains(string(data), "/Packages/One "+env.Settings.DeveloperDir) {
+	if want := "/Packages/One "; !strings.Contains(string(data), want) || config.HasXcode() && !strings.Contains(string(data), want+env.Settings.DeveloperDir) {
 		t.Errorf("wrong folder or Xcode: %s", data)
 	}
 	r = run(env, RunRequest{Action: "test", Package: "One", Filter: "Fail"})
@@ -198,6 +199,9 @@ func TestCacheScratchPathAndArgOrder(t *testing.T) {
 		t.Fatalf("dry run failed: %+v", dry)
 	}
 	wantCmd := []string{"xcrun", "swift", "build", "--scratch-path", wantOne, "--target", "T", "-v"}
+	if !config.HasXcode() {
+		wantCmd = wantCmd[1:]
+	}
 	if !slices.Equal(dry.DryRun.Command, wantCmd) {
 		t.Errorf("dry run command = %q, want %q", dry.DryRun.Command, wantCmd)
 	}
@@ -221,8 +225,8 @@ func TestCacheScratchPathAndArgOrder(t *testing.T) {
 		t.Fatal(err)
 	}
 	gotArgs := strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")
-	if !slices.Equal(gotArgs, dry.DryRun.Command[1:]) {
-		t.Errorf("real run args = %q, want %q", gotArgs, dry.DryRun.Command[1:])
+	if want := wantCmd[slices.Index(wantCmd, "swift"):]; !slices.Equal(gotArgs, want) { // the fake xcrun gets them
+		t.Errorf("real run args = %q, want %q", gotArgs, want)
 	}
 	marker := filepath.Join(env.Store.Path(cache.DerivedData, unitOne), ".super-build-owner")
 	if _, err := os.Stat(marker); err != nil {
@@ -489,5 +493,38 @@ func TestMaxTurnCapsTheProjectLimit(t *testing.T) {
 				t.Errorf("progress: %s", got)
 			}
 		})
+	}
+}
+
+func TestXtoolBuild(t *testing.T) {
+	env := newEnv(t, "exit 1")
+	xtool := filepath.Join(filepath.Dir(env.RepoRoot), "bin", "xtool")
+	req := RunRequest{Action: ActionApp, Package: "One", Configuration: "release", IPA: true, ExtraArgs: []string{"-v"}}
+	if r := run(env, req); r.OK || r.ErrorCode != model.CodeToolNotFound || len(r.NextSteps) == 0 {
+		t.Errorf("without xtool: %+v", r)
+	}
+
+	write(t, xtool, "#!/bin/sh\nmkdir -p xtool/One.ipa; echo \"$*\" > args; echo Planning...; echo Wrote to \"$PWD/xtool/One.ipa\"\n")
+	env.Settings.SPMBuildDir = config.SPMBuildDirCache // xtool cannot use it
+	r := run(env, req)
+	dir := filepath.Join(env.RepoRoot, "Packages", "One")
+	if !r.OK || r.Operation != "xtool_build" || r.Target.Platform != config.PlatformIOSDevice || r.Paths.AppPath != filepath.Join(dir, "xtool", "One.ipa") || r.Paths.ScratchPath != "" {
+		t.Errorf("%+v, target %+v, paths %+v", r, r.Target, r.Paths)
+	}
+	if args, _ := os.ReadFile(filepath.Join(dir, "args")); string(args) != "dev build --configuration release --ipa -v\n" {
+		t.Errorf("arguments %q", args)
+	}
+
+	req.Triple = "arm64-apple-ios-simulator"
+	if r := run(env, req); r.Target.Platform != config.PlatformIOSSimulator {
+		t.Errorf("target %+v", r.Target)
+	}
+	write(t, xtool, "#!/bin/sh\necho Wrote to /does/not/exist\n")
+	if r := run(env, req); r.OK || r.ErrorCode != model.CodeAppNotFound {
+		t.Errorf("without an app: %+v", r)
+	}
+	write(t, xtool, "#!/bin/sh\necho \"$PWD/A.swift:3:4: error: no such thing\"; exit 1\n")
+	if r := run(env, req); r.ErrorCode != model.CodeBuildFailed || len(r.Errors) != 1 || r.Errors[0].Line != 3 {
+		t.Errorf("a compiler error: %+v", r)
 	}
 }

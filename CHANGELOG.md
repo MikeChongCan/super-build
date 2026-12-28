@@ -11,6 +11,8 @@ All important changes are in this file. The format is [Keep a Changelog](https:/
 - `xcode test` and `xcode run` slim the simulator with [simslim](https://github.com/MobAI-App/simslim) before they use it. This turns off background services such as widgets and Siri, so the simulator needs less memory. It is on by default. Set `slim = false` under `[simulator]` in the user config, or `SUPER_BUILD_SLIM_SIMULATORS=false`, to turn it off. A running simulator is never restarted.
 - `[simulator] keep` in `.super-build.toml` names the services that an app or its tests need, for example `keep = ["store"]` for push and StoreKit. Older super-build versions reject this key.
 - `super-build update` replaces the running binary with the latest release, after a check of its SHA-256. `--check` only looks, and `update X.Y.Z` installs that version. The new error code is `update_failed`.
+- super-build runs on Linux, and on Windows in WSL. `spm build`, `spm test` and `slot` work there with the `swift` in `PATH`. The releases have archives for Linux, and `install.sh` and `update` use them. The `xcode` commands and the shared compilation cache still need a Mac.
+- `super-build xtool build` builds an iOS app from a Swift package with [xtool](https://xtool.sh), also without a Mac. The MCP tool is `xtool_build`. The new error code `tool_not_found` says that `swift` or `xtool` is missing.
 - `simulator_slim` in the result says which services are off. When simslim is not installed, `hints` and `doctor` ask to install it.
 
 ## [0.10.0] - 2026-12-27

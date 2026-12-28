@@ -274,3 +274,37 @@ func TestUnfinishedTestRuns(t *testing.T) {
 		}
 	}
 }
+
+// XCTest on Linux writes Suite.test and not -[Module.Suite test].
+func TestXCTestOnLinux(t *testing.T) {
+	p := New(Options{RepoRoot: "/r"})
+	for _, line := range []string{
+		"Test Suite 'All tests' started at 2026-12-28 10:00:00.000",
+		"Test Case 'OldTests.testOne' started at 2026-12-28 10:00:00.000",
+		"Test Case 'OldTests.testOne' passed (0.25 seconds)",
+		"/r/Tests/T.swift:4: error: OldTests.testTwo : XCTAssertEqual failed: (\"3\") is not equal to (\"2\") - ",
+		"Test Case 'OldTests.testTwo' failed (0.5 seconds)",
+		"/r/Tests/T.swift:9: error: OldTests.test登录 : XCTAssertTrue failed - ",
+		"Test Case 'OldTests.test登录' failed (0.5 seconds)",
+	} {
+		p.FeedLine(line)
+	}
+	r := &model.Result{}
+	p.ApplyToResult(r, 1)
+	if s := r.Summary; s.TestsPassed != 1 || s.TestsFailed != 2 || len(r.FailingTests) != 2 {
+		t.Fatalf("%+v, %+v", s, r.FailingTests)
+	}
+	if f := r.FailingTests[0]; f.Suite != "OldTests" || f.Name != "testTwo" || f.Line != 4 || !strings.Contains(f.Message, "is not equal") {
+		t.Errorf("%+v", f)
+	}
+}
+
+func TestDiagnosticIsNotALinuxTest(t *testing.T) {
+	p := New(Options{RepoRoot: "/r"})
+	p.FeedLine("/r/check.sh:3: error: Info.plist : missing key")
+	r := &model.Result{}
+	p.ApplyToResult(r, 65)
+	if r.Summary.TestsFailed != 0 || len(r.FailingTests) != 0 || len(r.Errors) != 1 || r.Errors[0].Line != 3 {
+		t.Errorf("%+v, %+v, %+v", r.Summary, r.FailingTests, r.Errors)
+	}
+}

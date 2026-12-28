@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -266,6 +267,9 @@ func TestRemoveRefusals(t *testing.T) {
 	})
 
 	t.Run("folder of the user in other case", func(t *testing.T) {
+		if !oneCase(t) {
+			t.Skip("the disk is case-sensitive")
+		}
 		s := newStore(t, nil)
 		u := makeUnit(t, s, DerivedData, "a", "", 0)
 		s.userPaths[CAS] = filepath.Join(filepath.Dir(u.path), "A", "Mine") // Open refuses this
@@ -327,6 +331,9 @@ func TestOpenRejectsUserPathsInManagedFolders(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, p := range []string{"cache/cas/mine", "cache/dd/mine", "cache/trash", "cache/locks/x", "elsewhere/mine", "cache/host-tools", "cache/DD/mine", "CACHE/Cas", "Cache/LOGS/x"} {
+		if p != strings.ToLower(p) && !oneCase(t) {
+			continue // another folder on this disk
+		}
 		p = filepath.Join(dir, p)
 		for name, settings := range map[string]config.Settings{"dd": {DerivedData: p}, "cas": {CASPath: p}, "host tools": {HostToolsRoot: p}} {
 			settings.CacheRoot = root
@@ -719,4 +726,12 @@ func TestPruneWaits(t *testing.T) {
 	if _, err := s.Prune(opts); err != nil || exists(old) {
 		t.Errorf("the other cleanup ended: %v, old folder there: %v", err, exists(old))
 	}
+}
+
+// oneCase reports whether the disk treats upper and lower case letters as equal, like most Macs.
+func oneCase(t *testing.T) bool {
+	t.Helper()
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, "a"), "")
+	return exists(filepath.Join(dir, "A"))
 }

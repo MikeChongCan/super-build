@@ -72,17 +72,12 @@ func Run(repo string, getenv func(string) string) *model.Result {
 				})
 			}
 		}
-		sel, err := xcode.SelectXcode(env)
-		rep.XcodePin = sel.Pin
-		if add("xcode", err, fmt.Sprintf("Xcode %s (%s) at %s", sel.Version, sel.Build, sel.DeveloperDir)) {
-			rep.DeveloperDir, rep.XcodeVersion = sel.DeveloperDir, sel.Version
-			if sel.Outdated() {
-				rep.Checks = append(rep.Checks, model.DoctorCheck{
-					Name: "xcode_version", Status: "error",
-					Message: fmt.Sprintf("Xcode %s does not have all compilation cache settings", sel.Version),
-					Fix:     fmt.Sprintf("Install Xcode %d or newer", xcode.MinXcodeMajor),
-				})
-			}
+		if config.HasXcode() || settings.DeveloperDir != "" {
+			checkXcode(env, rep, add)
+		} else {
+			rep.Checks = append(rep.Checks,
+				toolCheck("swift", "error", "Install Swift: https://www.swift.org/install/linux/"),
+				toolCheck("xtool", "warn", "Only for iOS apps: install xtool from https://xtool.sh, then run xtool setup"))
 		}
 	}
 
@@ -94,7 +89,7 @@ func Run(repo string, getenv func(string) string) *model.Result {
 	}
 	rep.Checks = append(rep.Checks, disk)
 
-	if settings.SlimSimulators {
+	if settings.SlimSimulators && config.HasXcode() {
 		slim := model.DoctorCheck{Name: "simulator_slim", Status: "ok", Message: "xcode test and xcode run slim simulators with simslim"}
 		if _, err := exec.LookPath("simslim"); err != nil {
 			slim.Status, slim.Message = "warn", xcode.SlimMissing
@@ -134,6 +129,30 @@ func Run(repo string, getenv func(string) string) *model.Result {
 	}
 	res.OK = true
 	return res
+}
+
+func checkXcode(env *xcode.Env, rep *model.DoctorReport, add func(name string, err error, ok string) bool) {
+	sel, err := xcode.SelectXcode(env)
+	rep.XcodePin = sel.Pin
+	if add("xcode", err, fmt.Sprintf("Xcode %s (%s) at %s", sel.Version, sel.Build, sel.DeveloperDir)) {
+		rep.DeveloperDir, rep.XcodeVersion = sel.DeveloperDir, sel.Version
+		if sel.Outdated() {
+			rep.Checks = append(rep.Checks, model.DoctorCheck{
+				Name: "xcode_version", Status: "error",
+				Message: fmt.Sprintf("Xcode %s does not have all compilation cache settings", sel.Version),
+				Fix:     fmt.Sprintf("Install Xcode %d or newer", xcode.MinXcodeMajor),
+			})
+		}
+	}
+}
+
+// toolCheck looks for a program. problem is the status when it is missing.
+func toolCheck(name, problem, fix string) model.DoctorCheck {
+	path, err := exec.LookPath(name)
+	if err != nil {
+		return model.DoctorCheck{Name: name, Status: problem, Message: name + " is not in PATH", Fix: fix}
+	}
+	return model.DoctorCheck{Name: name, Status: "ok", Message: path}
 }
 
 const maxListed = 50

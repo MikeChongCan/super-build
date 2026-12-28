@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -141,7 +142,7 @@ func TestSettingsPrecedence(t *testing.T) {
 	if want := (Limits{60, 100, 10, 200, 40, 14}); s.Limits != want || s.SkipMacroValidation || s.SkipPluginValidation || !s.AutoClean {
 		t.Errorf("defaults: %+v", s)
 	}
-	if !strings.HasSuffix(s.CacheRoot, "/Library/Caches/super-build") {
+	if want, _ := defaultFolders(runtime.GOOS, func(string) string { return "" }); !strings.HasSuffix(s.CacheRoot, want) {
 		t.Errorf("cache root: %s", s.CacheRoot)
 	}
 
@@ -394,7 +395,7 @@ func TestMaxTurnReload(t *testing.T) {
 func TestSlotsDir(t *testing.T) {
 	getenv := environment(t, "", map[string]string{"SUPER_BUILD_XCODE_CACHE_ROOT": "/x", "SUPER_BUILD_CACHE_ROOT": "/y"})
 	s, err := LoadSettings(getenv)
-	if want := filepath.Join(getenv("HOME"), "Library", "Application Support", "super-build", "slots"); err != nil || s.SlotsDir != want {
+	if _, want := defaultFolders(runtime.GOOS, getenv); err != nil || s.SlotsDir != want {
 		t.Errorf("%s, %v", s.SlotsDir, err)
 	}
 }
@@ -434,6 +435,22 @@ func TestSlimSimulators(t *testing.T) {
 		s, err := LoadSettings(environment(t, tc.file, map[string]string{"SUPER_BUILD_SLIM_SIMULATORS": tc.env}))
 		if err != nil || s.SlimSimulators != tc.want {
 			t.Errorf("file %q, variable %q: %v, %v", tc.file, tc.env, s.SlimSimulators, err)
+		}
+	}
+}
+
+func TestDefaultFolders(t *testing.T) {
+	for _, tc := range []struct {
+		goos, xdgCache, xdgState, cache, slots string
+	}{
+		{"darwin", "/x", "/y", "/h/Library/Caches/super-build", "/h/Library/Application Support/super-build/slots"},
+		{"linux", "", "", "/h/.cache/super-build", "/h/.local/state/super-build/slots"},
+		{"linux", "/x", "/y", "/x/super-build", "/y/super-build/slots"},
+		{"linux", "x", "y", "/h/.cache/super-build", "/h/.local/state/super-build/slots"},
+	} {
+		vars := map[string]string{"HOME": "/h", "XDG_CACHE_HOME": tc.xdgCache, "XDG_STATE_HOME": tc.xdgState}
+		if c, s := defaultFolders(tc.goos, func(name string) string { return vars[name] }); c != tc.cache || s != tc.slots {
+			t.Errorf("%+v: %s, %s", tc, c, s)
 		}
 	}
 }

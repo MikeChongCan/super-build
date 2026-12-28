@@ -20,7 +20,11 @@ import (
 
 const latestURL = "https://github.com/MikeChongCan/super-build/releases/latest"
 
-var release = regexp.MustCompile(`^([0-9]+)\.([0-9]+)\.([0-9]+)(-[0-9A-Za-z.-]+)?$`)
+var (
+	release = regexp.MustCompile(`^([0-9]+)\.([0-9]+)\.([0-9]+)(-[0-9A-Za-z.-]+)?$`)
+	// Go gives a build from a commit without a tag such a version. It is not a release.
+	pseudo = regexp.MustCompile(`[.-][0-9]{14}-[0-9a-f]{12}$`)
+)
 
 // Request says what to install. Current is the version of the running binary, and Self its path.
 type Request struct {
@@ -51,18 +55,19 @@ func Run(ctx context.Context, req Request) (*model.UpdateReport, error) {
 	if !release.MatchString(rep.Target) {
 		return rep, model.Errorf(model.CodeUsage, "%q is not a version like 0.10.0", rep.Target)
 	}
-	known := release.MatchString(req.Current)
+	known := release.MatchString(req.Current) && !pseudo.MatchString(req.Current)
 	rep.Available = rep.Target != req.Current
 	if latest && known {
-		rep.Available = older(req.Current, rep.Target) // never go back without a named version
+		rep.Available = older(req.Current, rep.Target)
 	}
-	if req.Check || !rep.Available && !req.Force {
+	goesBack := latest && known && older(rep.Target, req.Current) // only a named version may do that
+	if req.Check || goesBack || !rep.Available && !req.Force {
 		return rep, nil
 	}
 	if !known && !req.Force {
 		e := model.Errorf(model.CodeUpdateFailed, "this super-build is version %q, built from source and not from a release; nothing changed", req.Current)
 		e.RetryFlags = []string{"--force"}
-		return rep, e
+		return rep, e.Steps("Build it again from source, or replace it with the release:")
 	}
 	if name := filepath.Base(path); name != "super-build" {
 		return rep, model.Errorf(model.CodeUpdateFailed, "the installer writes a file with the name super-build, but this one is %s; nothing changed", path).
@@ -71,6 +76,7 @@ func Run(ctx context.Context, req Request) (*model.UpdateReport, error) {
 	if _, err := run(ctx, append(os.Environ(), "SUPER_BUILD_INSTALL_DIR="+filepath.Dir(path)), "/bin/bash", "-c", superbuild.Installer, "install.sh", rep.Target); err != nil {
 		return rep, err
 	}
+	rep.Changed = true // also when the new binary has a problem
 	out, err := run(ctx, nil, path, "version", "--json")
 	if err != nil {
 		return rep, err
@@ -81,7 +87,6 @@ func Run(ctx context.Context, req Request) (*model.UpdateReport, error) {
 	if err := json.Unmarshal([]byte(out), &got); err != nil || got.Version != rep.Target {
 		return rep, model.Errorf(model.CodeUpdateFailed, "%s says version %q after the update to %s", path, got.Version, rep.Target)
 	}
-	rep.Changed = true
 	return rep, nil
 }
 

@@ -46,21 +46,26 @@ esac
 	write(t, filepath.Join(web, "calls"), "")
 	for _, v := range []string{"0.9.0", "0.11.0"} {
 		for _, arch := range []string{"arm64", "amd64"} {
-			name := "super-build_" + v + "_darwin_" + arch
+			name := "super-build_" + v + "_" + runtime.GOOS + "_" + arch
 			write(t, filepath.Join(tmp, "src", name, "super-build"), "#!/bin/sh\necho '{\"version\":\""+v+"\"}'\n")
 			if out, err := exec.Command("tar", "-C", filepath.Join(tmp, "src"), "-czf", filepath.Join(web, name+".tar.gz"), name).CombinedOutput(); err != nil {
 				t.Fatalf("%v: %s", err, out)
 			}
 		}
 	}
-	sums := exec.Command("/bin/sh", "-c", "shasum -a 256 *.tar.gz > checksums.txt")
+	checksums(t, web)
+	t.Setenv("WEB", web)
+	t.Setenv("PATH", filepath.Join(tmp, "fake")+":"+os.Getenv("PATH"))
+	return self, web
+}
+
+func checksums(t *testing.T, web string) {
+	t.Helper()
+	sums := exec.Command("/bin/sh", "-c", "(command -v sha256sum >/dev/null && sha256sum *.tar.gz || shasum -a 256 *.tar.gz) > checksums.txt")
 	sums.Dir = web
 	if out, err := sums.CombinedOutput(); err != nil {
 		t.Fatalf("%v: %s", err, out)
 	}
-	t.Setenv("WEB", web)
-	t.Setenv("PATH", filepath.Join(tmp, "fake")+":"+os.Getenv("PATH"))
-	return self, web
 }
 
 func read(t *testing.T, path string) string {
@@ -73,9 +78,6 @@ func read(t *testing.T, path string) string {
 }
 
 func TestRun(t *testing.T) {
-	if runtime.GOOS != "darwin" {
-		t.Skip("install.sh needs macOS")
-	}
 	for _, tc := range []struct {
 		name                         string
 		current, version             string
@@ -89,6 +91,8 @@ func TestRun(t *testing.T) {
 		{name: "up to date", current: "0.11.0", wantTarget: "0.11.0"},
 		{name: "up to date with force", current: "0.11.0", force: true, wantTarget: "0.11.0", wantInstalled: true},
 		{name: "newer than the latest", current: "0.12.0", wantTarget: "0.11.0"},
+		{name: "newer than the latest with force", current: "0.12.0", force: true, wantTarget: "0.11.0"},
+		{name: "commit without a tag", current: "0.10.1-0.20261228131252-67c68d81faf1", wantTarget: "0.11.0", wantAvailable: true, wantCode: model.CodeUpdateFailed},
 		{name: "check", current: "0.10.0", check: true, wantTarget: "0.11.0", wantAvailable: true},
 		{name: "named older version", current: "0.10.0", version: "v0.9.0", wantTarget: "0.9.0", wantAvailable: true, wantInstalled: true},
 		{name: "source build", current: "dev", wantTarget: "0.11.0", wantAvailable: true, wantCode: model.CodeUpdateFailed},
@@ -114,9 +118,6 @@ func TestRun(t *testing.T) {
 }
 
 func TestRunKeepsTheOldBinaryAfterAFailure(t *testing.T) {
-	if runtime.GOOS != "darwin" {
-		t.Skip("install.sh needs macOS")
-	}
 	self, web := setup(t)
 	write(t, filepath.Join(web, "checksums.txt"), "")
 	if _, err := Run(context.Background(), Request{Self: self, Current: "0.10.0"}); err == nil || !strings.Contains(err.Error(), "wrong checksum") {
@@ -132,9 +133,6 @@ func TestRunKeepsTheOldBinaryAfterAFailure(t *testing.T) {
 }
 
 func TestRunPaths(t *testing.T) {
-	if runtime.GOOS != "darwin" {
-		t.Skip("install.sh needs macOS")
-	}
 	self, _ := setup(t)
 	link := filepath.Join(t.TempDir(), "sb")
 	if err := os.Symlink(self, link); err != nil {
@@ -150,5 +148,23 @@ func TestRunPaths(t *testing.T) {
 	write(t, other, "old")
 	if _, err := Run(context.Background(), Request{Self: other, Current: "0.10.0"}); err == nil || read(t, other) != "old" {
 		t.Errorf("a binary with another name: %v", err)
+	}
+}
+
+// The file is new then, and the result must say so.
+func TestRunReportsABrokenNewBinary(t *testing.T) {
+	self, web := setup(t)
+	tmp := filepath.Dir(web)
+	for _, arch := range []string{"arm64", "amd64"} {
+		name := "super-build_0.11.0_" + runtime.GOOS + "_" + arch
+		write(t, filepath.Join(tmp, "src", name, "super-build"), "#!/bin/sh\nexit 3\n")
+		if out, err := exec.Command("tar", "-C", filepath.Join(tmp, "src"), "-czf", filepath.Join(web, name+".tar.gz"), name).CombinedOutput(); err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+	}
+	checksums(t, web)
+	rep, err := Run(context.Background(), Request{Self: self, Current: "0.10.0"})
+	if err == nil || !rep.Changed || read(t, self) == "old" {
+		t.Errorf("%+v, %v", rep, err)
 	}
 }
