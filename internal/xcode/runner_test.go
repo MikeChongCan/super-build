@@ -586,7 +586,25 @@ func TestBuildCleansInTheBackground(t *testing.T) {
 		t.Error("the build itself deleted a folder")
 	}
 
-	f.env.Settings.Limits.MinFreeGB = 1 << 30 // no disk has so much
+	// Growth should start the same background command without blocking the build.
+	f.env.Settings.Limits.MaxTotalGB = 10
+	f.env.Free = func(string) int64 { return 20 << 30 }
+	if _, err := f.env.Store.Prune(cache.PruneOptions{
+		Force: true, Now: time.Now().Add(-15 * time.Minute), Limits: f.env.Settings.Limits, Free: f.env.Free,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	dir = old()
+	f.env.Free = func(string) int64 { return 9 << 30 }
+	build()
+	if !exists(dir) {
+		t.Error("growth triggered a cleanup before the build")
+	}
+	if got := started(); got != "/ "+filepath.Join(f.tmp, "cache")+" cache clean --if-due\n" {
+		t.Errorf("after disk usage grew, started %q", got)
+	}
+
+	f.env.Settings.Limits.MinFreeGB = 10 // the injected reading is 9 GiB
 	build()
 	if exists(dir) {
 		t.Error("the build did not make space on a full disk")

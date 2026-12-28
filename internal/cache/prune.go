@@ -2,8 +2,10 @@ package cache
 
 import (
 	"cmp"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -22,12 +24,14 @@ const (
 	// CASName is the only compilation cache in the cas folder.
 	CASName = "compilation-cache"
 
-	scanInterval = 6 * time.Hour  // measuring every folder is slow, so builds start it only this often
-	recentUse    = 2 * time.Hour  // an app or debugger can still use a build that ended just now
-	orphanIdle   = 24 * time.Hour // a deleted worktree can come back, for example when somebody creates it again
-	staleNew     = time.Hour      // a new-* folder lives for milliseconds, so an old one is from a killed process
-	keepLogs     = 20
-	maxListed    = 50
+	scanInterval     = 6 * time.Hour // periodic scan when disk pressure does not trigger one sooner
+	pressureInterval = 15 * time.Minute
+	pressureFloor    = 5 * gib
+	recentUse        = 2 * time.Hour  // an app or debugger can still use a build that ended just now
+	orphanIdle       = 24 * time.Hour // a deleted worktree can come back, for example when somebody creates it again
+	staleNew         = time.Hour      // a new-* folder lives for milliseconds, so an old one is from a killed process
+	keepLogs         = 20
+	maxListed        = 50
 )
 
 // PruneOptions are the limits of one cleanup.
@@ -147,15 +151,60 @@ func (s *Store) Prune(opts PruneOptions) (*model.CleanReport, error) {
 
 func (s *Store) pruneStamp() string { return filepath.Join(s.Root, string(locks), "last-prune") }
 
-// PruneDue says if the last scan of all folders was long ago. It is cheap.
-func (s *Store) PruneDue(now time.Time) bool {
-	info, err := os.Lstat(s.pruneStamp())
-	return err != nil || now.Sub(info.ModTime()) >= scanInterval
+type pruneStampData struct {
+	Version int   `json:"version"`
+	Free    int64 `json:"free"`
+	Total   int64 `json:"total"`
+}
+
+// PruneDue checks the scan time and disk pressure without measuring cache folders.
+func (s *Store) PruneDue(opts PruneOptions) bool {
+	if opts.Now.IsZero() {
+		opts.Now = time.Now()
+	}
+	if opts.Free == nil {
+		opts.Free = DiskFree
+	}
+	path := s.pruneStamp()
+	fd, err := unix.Open(path, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
+	if err != nil {
+		info, err := os.Lstat(path)
+		return err != nil || opts.Now.Sub(info.ModTime()) >= scanInterval
+	}
+	f := os.NewFile(uintptr(fd), path)
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return true
+	}
+	age := opts.Now.Sub(info.ModTime())
+	if age >= scanInterval {
+		return true
+	}
+	if age < pressureInterval || opts.Limits.MaxTotalGB <= 0 || !info.Mode().IsRegular() {
+		return false
+	}
+	const maxStampBytes = 1024
+	data, err := io.ReadAll(io.LimitReader(f, maxStampBytes+1))
+	// Zero is valid for both fields. Missing fields mean the stamp is damaged.
+	stamp := pruneStampData{Free: -1, Total: -1}
+	if err != nil || len(data) > maxStampBytes || json.Unmarshal(data, &stamp) != nil {
+		return false
+	}
+	if stamp.Version != 1 || stamp.Free < 0 || stamp.Total < 0 {
+		return false
+	}
+	room := max(pressureFloor, int64(opts.Limits.MaxTotalGB)*gib-stamp.Total)
+	free := opts.Free(s.Root)
+	return free >= 0 && stamp.Free-free > room
 }
 
 // LowDisk says if the disk has less free space than the limit. It is cheap.
-func (s *Store) LowDisk(lim config.Limits) bool {
-	return lim.MinFreeGB > 0 && DiskFree(s.Root) < int64(lim.MinFreeGB)*gib
+func (s *Store) LowDisk(opts PruneOptions) bool {
+	if opts.Free == nil {
+		opts.Free = DiskFree
+	}
+	return opts.Limits.MinFreeGB > 0 && opts.Free(s.Root) < int64(opts.Limits.MinFreeGB)*gib
 }
 
 func (p *pruner) run() {
@@ -170,15 +219,17 @@ func (p *pruner) run() {
 		p.remove(u, "leftover")
 	}
 
-	if !p.opts.Force && !p.opts.DryRun && !p.PruneDue(now) && (minFree == 0 || p.rep.FreeBytes >= minFree) {
+	if !p.opts.Force && !p.opts.DryRun && p.rep.FreeBytes >= minFree && !p.PruneDue(p.opts) {
 		return
 	}
 
 	dds, ddBytes := p.candidates(DerivedData)
 	p.rep.TotalBytes = ddBytes
+	before := p.rep.FreedBytes
 	for _, d := range plan(dds, p.rep.FreeBytes, ddBytes, minFree, int64(lim.MaxTotalGB)*gib, maxIdle, now) {
 		p.remove(d.unit, d.reason)
 	}
+	ddBytes -= p.rep.FreedBytes - before
 
 	p.pruneLogs(maxIdle)
 
@@ -205,19 +256,26 @@ func (p *pruner) run() {
 		p.rep.Warnings = append(p.rep.Warnings, fmt.Sprintf("low disk space: %d GB free on the volume of %s, min_free_gb is %d", p.rep.FreeBytes/gib, p.Root, lim.MinFreeGB))
 	}
 	if !p.opts.DryRun {
-		touch(p.pruneStamp(), now)
+		writePruneStamp(p.pruneStamp(), now, pruneStampData{Version: 1, Free: p.opts.Free(p.Root), Total: ddBytes})
 	}
 }
 
-// touch sets the time of a regular file, which it creates when needed. It never follows a symlink.
-func touch(path string, now time.Time) {
+// writePruneStamp never follows a symlink, even if another process replaces the path.
+func writePruneStamp(path string, now time.Time, data pruneStampData) {
 	fd, err := unix.Open(path, unix.O_CREAT|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_WRONLY|unix.O_CLOEXEC, 0o644)
 	if err != nil {
 		return
 	}
 	defer func() { _ = unix.Close(fd) }()
 	var st unix.Stat_t
-	if unix.Fstat(fd, &st) == nil && st.Mode&unix.S_IFMT == unix.S_IFREG {
+	if unix.Fstat(fd, &st) == nil && st.Mode&unix.S_IFMT == unix.S_IFREG && st.Nlink == 1 {
+		content, err := json.Marshal(data)
+		if err != nil || unix.Ftruncate(fd, 0) != nil {
+			return
+		}
+		if n, err := unix.Write(fd, content); err != nil || n != len(content) {
+			return
+		}
 		tv := unix.NsecToTimeval(now.UnixNano())
 		_ = unix.Futimes(fd, []unix.Timeval{tv, tv})
 	}

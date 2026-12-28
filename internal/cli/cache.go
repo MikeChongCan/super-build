@@ -57,8 +57,9 @@ func (a *app) cacheCmd() *cobra.Command {
 		Long: `Delete old cache folders that super-build created.
 
 It never deletes a folder that it did not create, a folder that a build uses, or a folder that you
-chose with an environment variable. A build starts the same cleanup in the background when it ends,
-at most every 6 hours. When such a cleanup runs, this command waits up to 5 minutes for it. Only when the disk is low, the build cleans first and waits for it.`,
+chose with an environment variable. After a build, cleanup runs in the background if the last scan was
+at least 6 hours ago, or after 15 minutes if disk usage suggests the build folders grew past their limit.
+This command waits up to 5 minutes for a running cleanup. A build waits for cleanup only when the disk is low.`,
 		RunE: a.work("cache_clean", func(c *cobra.Command, _ []string) (*model.Result, error) {
 			s, store, err := open()
 			if err != nil {
@@ -103,7 +104,7 @@ at most every 6 hours. When such a cleanup runs, this command waits up to 5 minu
 		}),
 	}
 	clean.Flags().BoolVar(&ensureCAS, "ensure-cas-dir", false, "create the compilation cache after cleanup unless this is a dry run")
-	clean.Flags().BoolVar(&ifDue, "if-due", false, "do nothing when the last cleanup was less than 6 hours ago and the disk is not low")
+	clean.Flags().BoolVar(&ifDue, "if-due", false, "clean only when a scan is due or the disk is low")
 	clean.Flags().BoolVar(&dryRun, "dry-run", false, "show what would be deleted, and delete nothing")
 	for i := range limits {
 		clean.Flags().IntVar(&limits[i].value, limits[i].flag, 0, limits[i].usage+" (default: the user config; 0 = no limit)")

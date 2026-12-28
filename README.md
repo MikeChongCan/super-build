@@ -256,7 +256,7 @@ Flags win over `SUPER_BUILD_` variables, then comes the user config, then the de
 
 ## What it deletes
 
-By default, all build data is in `~/Library/Caches/super-build`. A build starts the cleanup of old folders in the background when it ends, at most every 6 hours. Only when the disk has less than `min_free_gb`, the build cleans first and waits for it. See the plan first with `super-build cache clean --dry-run`.
+By default, all build data is in `~/Library/Caches/super-build`. After a build, super-build scans for old folders in the background if the last scan was at least 6 hours ago. With `max_total_gb` above zero, it can scan again after 15 minutes. Free disk space must have dropped by more than both 5 GiB and the room left under the limit at the last scan. A build waits for cleanup before starting only when free space is below `min_free_gb`. See the plan first with `super-build cache clean --dry-run`.
 
 super-build deletes a folder only when all of this is true:
 
