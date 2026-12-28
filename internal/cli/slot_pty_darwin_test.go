@@ -96,7 +96,7 @@ try:
         command(slot(check) + ' & wait $!')
         wait_for(rb'SHELL_STATUS:0\r?\n')
     elif case == 'caught':
-        code = "import signal,time; signal.signal(signal.SIGINT,lambda *_: print('CAUGHT',flush=True)); print('CHILD_READY',flush=True); time.sleep(0.6)"
+        code = "import os,signal,time; signal.signal(signal.SIGINT,lambda *_: os.write(1,b'CAUGHT\\n')); print('CHILD_READY',flush=True); time.sleep(0.6)"
         command(slot(py(code)))
         wait_for(rb'CHILD_READY\r?\n')
         send('\x03')
@@ -104,7 +104,7 @@ try:
         if output.count(b'CAUGHT') != 1:
             raise RuntimeError('expected one interrupt')
     elif case in ('interrupt', 'suspend', 'loop', 'loop-null'):
-        child = py("import signal,time; signal.signal(signal.SIGINT,signal.SIG_DFL); signal.signal(signal.SIGCONT,lambda *_: print('CHILD_CONTINUED',flush=True)); print('CHILD_READY',flush=True); time.sleep(30)")
+        child = py("import os,signal,time; signal.signal(signal.SIGINT,signal.SIG_DFL); signal.signal(signal.SIGCONT,lambda *_: os.write(1,b'CHILD_CONTINUED\\n')); print('CHILD_READY',flush=True); time.sleep(30)")
         job = slot(child) if case == 'suspend' else slot("sh -c 'echo CHILD_READY; exec sleep 30'")
         if case in ('loop', 'loop-null'):
             redirect = ' </dev/null' if case == 'loop-null' else ''
