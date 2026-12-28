@@ -165,7 +165,7 @@ func pathVar(name, description string, field func(*Settings) *string) EnvInfo {
 
 // EnvInfos is the complete list of environment variables. The order is the order of application.
 var EnvInfos = []EnvInfo{
-	pathVar("SUPER_BUILD_CACHE_ROOT", "Cache folder. Default ~/Library/Caches/super-build", func(s *Settings) *string { return &s.CacheRoot }),
+	pathVar("SUPER_BUILD_CACHE_ROOT", "Cache folder. Default ~/Library/Caches/super-build, on Linux ~/.cache/super-build", func(s *Settings) *string { return &s.CacheRoot }),
 	pathVar("SUPER_BUILD_XCODE_CACHE_ROOT", "Xcode DerivedData root for worktree and compilation caches", func(s *Settings) *string { return &s.XcodeCacheRoot }),
 	pathVar("SUPER_BUILD_DERIVED_DATA", "DerivedData folder that you manage. Never cleaned", func(s *Settings) *string { return &s.DerivedData }),
 	pathVar("SUPER_BUILD_CAS_PATH", "Compilation cache folder that you manage. Never cleaned", func(s *Settings) *string { return &s.CASPath }),
@@ -206,7 +206,7 @@ var EnvInfos = []EnvInfo{
 		s.MaxTurnFromEnv = true
 		return nil
 	}),
-	pathVar("SUPER_BUILD_SLOTS_DIR", "Folder for the build slots. Only builds with the same folder share a limit. Default ~/Library/Application Support/super-build/slots", func(s *Settings) *string { return &s.SlotsDir }),
+	pathVar("SUPER_BUILD_SLOTS_DIR", "Folder for the build slots. Only builds with the same folder share a limit. Default ~/Library/Application Support/super-build/slots, on Linux ~/.local/state/super-build/slots", func(s *Settings) *string { return &s.SlotsDir }),
 	envVar("SUPER_BUILD_SLOT", "super-build sets it for its child processes, so that a build inside a build does not wait for itself. Do not set it", func(s *Settings, v string) error { s.SlotOwner = v; return nil }),
 	pathVar("SUPER_BUILD_XCODE_DEVELOPER_DIR", "Contents/Developer folder of the Xcode to use", func(s *Settings) *string { return &s.DeveloperDir }),
 	pathVar("DEVELOPER_DIR", "Standard Xcode variable. Used before every other Xcode choice", func(s *Settings) *string { return &s.DeveloperDir }),
@@ -250,8 +250,9 @@ func UserFile(getenv func(string) string) string {
 
 // LoadSettings applies defaults, then the user file, then the environment.
 func LoadSettings(getenv func(string) string) (Settings, error) {
+	cacheRoot, slotsDir := defaultFolders(runtime.GOOS, getenv)
 	s := Settings{
-		CacheRoot:      filepath.Join(getenv("HOME"), "Library", "Caches", "super-build"),
+		CacheRoot:      cacheRoot,
 		Limits:         Limits{CASLimitGB: 60, CASMaxGB: 100, HostToolsMaxGB: 10, MaxTotalGB: 200, MinFreeGB: 40, MaxIdleDays: 14},
 		SPMBuildDir:    SPMBuildDirPackage,
 		SlimSimulators: true,
@@ -261,9 +262,8 @@ func LoadSettings(getenv func(string) string) (Settings, error) {
 		LockWait:       3 * time.Second,
 		TailLines:      40,
 		MaxBuilds:      defaultMaxBuilds(runtime.NumCPU(), memoryBytes()),
-		// Not in Caches: when somebody empties that folder, running builds would not count anymore.
-		SlotsDir: filepath.Join(getenv("HOME"), "Library", "Application Support", "super-build", "slots"),
-		CI:       isCI(getenv),
+		SlotsDir:       slotsDir,
+		CI:             isCI(getenv),
 	}
 
 	path := UserFile(getenv)

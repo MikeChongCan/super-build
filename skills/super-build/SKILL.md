@@ -9,7 +9,7 @@ Use `super-build` in place of `xcodebuild`. A second worktree then takes most bu
 
 ## Install
 
-When `super-build` is not found, download the installer, read it, then run it. It takes the latest binary from GitHub Releases, checks the SHA-256, and writes to `~/.local/bin`:
+When `super-build` is not found, download the installer, read it, then run it. It takes the latest binary from GitHub Releases, checks the SHA-256, and writes to `~/.local/bin`. To update an installed one, use `super-build update` (`--check` only looks):
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/MikeChongCan/super-build/main/install.sh -o "$TMPDIR/super-build-install.sh"
@@ -18,7 +18,7 @@ bash "$TMPDIR/super-build-install.sh"
 
 ## Rules
 
-- Use the CLI. The MCP server is only for agents that have no shell.
+- Use the CLI. The MCP server is only for agents that have no shell. On Linux or in WSL there is no `xcodebuild`: use `super-build spm build`, `super-build spm test`, and `super-build xtool build` for an iOS app in a Swift package. `paths.app_path` has the app.
 - No command waits for input. In a pipe the output is one JSON document on stdout. Progress is on stderr.
 - Read `ok`, `error_code`, `message` and `next_steps` first. `next_steps` has exact commands or edits. Do the first one that fits.
 - Do not pass `-derivedDataPath`. Each worktree gets its own folder and runs one build at a time. Different worktrees can build at the same time.

@@ -91,6 +91,22 @@ type spmTestInput struct {
 	Skip   string `json:"skip,omitempty" jsonschema:"Skip tests that match this regular expression"`
 }
 
+type xtoolBuildInput struct {
+	repoInput
+	Package        string   `json:"package,omitempty" jsonschema:"Package name in packages_dir of .super-build.toml"`
+	PackagePath    string   `json:"package_path,omitempty" jsonschema:"Package folder, relative to the repository root. Default: the repository root"`
+	Configuration  string   `json:"configuration,omitempty" jsonschema:"debug or release. Default debug"`
+	Triple         string   `json:"triple,omitempty" jsonschema:"Target triple. Default arm64-apple-ios"`
+	IPA            bool     `json:"ipa,omitempty" jsonschema:"Make an .ipa file instead of an .app folder"`
+	Sign           bool     `json:"sign,omitempty" jsonschema:"Sign the app. Needs xtool auth login first"`
+	DryRun         bool     `json:"dry_run,omitempty" jsonschema:"Return the xtool command and run nothing"`
+	ExtraArgs      []string `json:"extra_args,omitempty" jsonschema:"More arguments for xtool dev build"`
+	TimeoutSec     int      `json:"timeout_sec,omitempty" jsonschema:"Stop after this many seconds once the slot is acquired"`
+	Reason         string   `json:"reason,omitempty" jsonschema:"Required for an explicit timeout above max_turn. Up to 200 characters"`
+	WaitTimeoutSec int      `json:"wait_timeout_sec,omitempty" jsonschema:"Give up when no build slot is free after this many seconds. Default: no limit"`
+	Alone          bool     `json:"alone,omitempty" jsonschema:"Wait until no other build runs, and let no other build start until this one ends"`
+}
+
 type appStopInput struct {
 	PID      int    `json:"pid,omitempty" jsonschema:"Process id"`
 	BundleID string `json:"bundle_id,omitempty" jsonschema:"Bundle id, for example com.example.App"`
@@ -287,6 +303,23 @@ var childTools = []childTool{
 		a := command("spm", "build")
 		in.spmInput.add(a)
 		a.str("--target", in.Target)
+		a.extra(in.ExtraArgs)
+		return *a
+	}),
+	tool("xtool_build", "Build an iOS app from a Swift package with xtool, also on Linux", true, func(in xtoolBuildInput) []string {
+		a := command("xtool", "build")
+		in.repoInput.add(a)
+		a.num("--timeout", in.TimeoutSec)
+		a.str("--reason", in.Reason)
+		a.num("--wait-timeout", in.WaitTimeoutSec)
+		a.bool("--alone", in.Alone)
+		a.str("--package", in.Package)
+		a.str("--package-path", in.PackagePath)
+		a.str("--configuration", in.Configuration)
+		a.str("--triple", in.Triple)
+		a.bool("--ipa", in.IPA)
+		a.bool("--sign", in.Sign)
+		a.bool("--dry-run", in.DryRun)
 		a.extra(in.ExtraArgs)
 		return *a
 	}),

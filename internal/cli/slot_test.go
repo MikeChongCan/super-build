@@ -34,6 +34,7 @@ func TestAloneDefaultTimeout(t *testing.T) {
 	write(t, filepath.Join(repo, "Package.swift"), "// swift-tools-version: 6.0\n")
 	bin := filepath.Join(t.TempDir(), "bin")
 	write(t, filepath.Join(bin, "xcrun"), "#!/bin/sh\nexec sleep 30\n")
+	write(t, filepath.Join(bin, "swift"), "#!/bin/sh\nexec sleep 30\n")
 	t.Setenv("PATH", bin+":/usr/bin:/bin")
 
 	t.Run("slot", func(t *testing.T) {

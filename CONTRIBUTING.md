@@ -17,7 +17,7 @@ There is one branch, `main`. A tag on it makes a release.
 2. Wait until CI is green.
 3. `git tag -a vX.Y.Z -m vX.Y.Z`
 4. `git push origin vX.Y.Z`
-5. Check the release page: two archives, `checksums.txt` and the notes.
+5. Check the release page: four archives, `checksums.txt` and the notes.
 
 A tag like `v0.2.0-rc.1` makes a prerelease. It uses the notes of `0.2.0`.
 

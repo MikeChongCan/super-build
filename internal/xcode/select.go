@@ -9,6 +9,7 @@ import (
 
 	"howett.net/plist"
 
+	"github.com/MikeChongCan/super-build/internal/config"
 	"github.com/MikeChongCan/super-build/internal/model"
 )
 
@@ -32,6 +33,15 @@ func (s Selection) Xcodebuild() string {
 func (s Selection) Outdated() bool {
 	major, err := strconv.Atoi(strings.SplitN(s.Version, ".", 2)[0])
 	return err == nil && major < MinXcodeMajor
+}
+
+// NeedXcode returns an error on a system that cannot have an Xcode. DEVELOPER_DIR wins, for tests.
+func NeedXcode(env *Env) error {
+	if config.HasXcode() || env.Settings.DeveloperDir != "" {
+		return nil
+	}
+	return model.Errorf(model.CodePlatform, "xcodebuild runs only on macOS").
+		Steps("For an iOS app in a Swift package: super-build xtool build", "For a Swift package: super-build spm build", "For an Xcode project: run the same command on a Mac")
 }
 
 // SelectXcode picks the Xcode: DEVELOPER_DIR or SUPER_BUILD_XCODE_DEVELOPER_DIR, then the version

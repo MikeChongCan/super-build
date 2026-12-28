@@ -45,7 +45,7 @@ while :; do sleep 0.1; done`
 				groups <- [2]int{pid("test"), g}
 				cancel()
 			}()
-			res, _ := Run(ctx, RunOptions{Name: "sh", Args: []string{"-c", script, "_", dir}, KillGrace: 300 * time.Millisecond})
+			res, _ := Run(ctx, RunOptions{Name: "bash", Args: []string{"-c", script, "_", dir}, KillGrace: 300 * time.Millisecond})
 			if g := <-groups; g[0] == 0 || g[0] != g[1] {
 				t.Fatalf("the test process %d is in group %d, so this test shows nothing", g[0], g[1])
 			}

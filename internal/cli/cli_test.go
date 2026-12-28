@@ -43,6 +43,8 @@ func newRepo(t *testing.T, schemes ...string) string {
 echo '[{"target":"App","buildSettings":{"PRODUCT_TYPE":"com.apple.product-type.application","SUPPORTED_PLATFORMS":"macosx"}}]'
 `)
 	t.Setenv("DEVELOPER_DIR", dev)
+	write(t, filepath.Join(home, "bin", "swift"), "#!/bin/sh\n") // Linux needs one in PATH
+	t.Setenv("PATH", filepath.Join(home, "bin")+":"+os.Getenv("PATH"))
 	write(t, filepath.Join(repo, ".git"), "x")
 	write(t, filepath.Join(repo, "App.xcodeproj", "project.pbxproj"), "{}")
 	for _, s := range schemes {

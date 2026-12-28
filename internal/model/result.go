@@ -63,6 +63,7 @@ type Result struct {
 	Init          *InitReport        `json:"init,omitempty"`
 	Skill         *SkillReport       `json:"skill,omitempty"`
 	Version       string             `json:"version,omitempty"`
+	Update        *UpdateReport      `json:"update,omitempty"`
 
 	// RetryFlags go from the failing package to the CLI, which writes them into NextSteps.
 	RetryFlags []string `json:"-"`
@@ -103,6 +104,14 @@ type InitReport struct {
 	Project    string `json:"project,omitempty"`
 	Workspace  string `json:"workspace,omitempty"`
 	Platform   string `json:"platform"`
+}
+
+type UpdateReport struct {
+	Path      string `json:"path"`
+	Current   string `json:"current" jsonschema:"Version before the update"`
+	Target    string `json:"target,omitempty" jsonschema:"The latest release, or the version that was asked for"`
+	Available bool   `json:"available" jsonschema:"The target is a version to change to"`
+	Changed   bool   `json:"changed"`
 }
 
 type SkillReport struct {

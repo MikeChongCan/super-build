@@ -12,13 +12,15 @@ Xcode 从 26 开始有[编译缓存](https://developer.apple.com/documentation/x
 
 ## 安装
 
-super-build 是一个 macOS 命令行程序，只有一个二进制文件。这条命令从 [GitHub Releases](https://github.com/MikeChongCan/super-build/releases/latest) 安装最新版：
+super-build 是 macOS 和 Linux 上的命令行程序，只有一个二进制文件。Windows 请在 WSL 里使用。这条命令从 [GitHub Releases](https://github.com/MikeChongCan/super-build/releases/latest) 安装最新版：
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/MikeChongCan/super-build/main/install.sh | bash
 ```
 
-[`install.sh`](install.sh) 选择适合你的 Mac 的压缩包，检查 SHA-256，然后写入 `~/.local/bin/super-build`，不需要 `sudo`。再运行一次就是更新。
+[`install.sh`](install.sh) 选择适合你的系统的压缩包，检查 SHA-256，然后写入 `~/.local/bin/super-build`，不需要 `sudo`。
+
+更新请运行 `super-build update`。它用同一个安装脚本，更新你正在使用的 `super-build` 所在的文件夹；已是最新版时什么也不做。`super-build update --check` 只检查，`super-build update 0.10.0` 安装指定版本。0.11.0 之前的版本没有这个命令，请重新运行安装脚本。
 
 其他方式：
 
@@ -68,7 +70,7 @@ super-build skill install                  # 写入 .claude/skills/super-build/S
 npx skills add MikeChongCan/super-build    # 支持 Claude Code、Codex、Cursor 等
 ```
 
-agent 能用命令行时，请用命令行。不能用命令行的 agent 可以用 `super-build mcp`，它是功能相同的 MCP 服务器（17 个工具）。
+agent 能用命令行时，请用命令行。不能用命令行的 agent 可以用 `super-build mcp`，它是功能相同的 MCP 服务器（18 个工具）。
 
 ## 实测
 
@@ -129,9 +131,28 @@ agent 能用命令行时，请用命令行。不能用命令行的 agent 可以�
 - **不包括：** `xcodebuild` 为并行测试创建的克隆，以及没有 `id=` 的 `--destination`。克隆启动时带有全部服务。
 - **关闭此功能：** 在用户配置的 `[simulator]` 里设置 `slim = false`，或设置 `SUPER_BUILD_SLIM_SIMULATORS=false`。
 
+## Linux 和 Windows
+
+在 Linux 上，以及 Windows 的 WSL 里，可以用这些命令：
+
+| 命令 | 作用 |
+| --- | --- |
+| `super-build spm build`、`super-build spm test` | 运行 `PATH` 里的 `swift` |
+| `super-build xtool build` | 用 [xtool](https://xtool.sh) 把 Swift 包构建成 iOS App |
+| `super-build slot -- COMMAND` | 让其他构建也排同一个队 |
+
+排队、时限、日志和 JSON 结果都与 Mac 上相同。`super-build doctor` 会检查有没有 `swift` 和 `xtool`。结果里的 `paths.app_path` 是构建好的 App；用 `xtool install PATH` 装到 iPhone（需要先运行 `xtool auth`）。
+
+- **先安装 xtool：** [安装](https://xtool.sh)后运行 `xtool setup`。它需要 Swift 6.4，以及你从 Apple 下载的 `Xcode.xip`。super-build 不会安装它们。`xtool build` 在 Mac 上也能用。
+- **只支持 Swift 包。** `.xcodeproj` 和 `.xcworkspace` 需要 Mac。
+- **没有共享编译缓存。** 每个 worktree 各自编译。本文的命中率只适用于 Mac 上的 `xcode` 命令。
+- **文件夹：** 缓存在 `~/.cache/super-build`，名额在 `~/.local/state/super-build/slots`。可以用 `XDG_CACHE_HOME` 和 `XDG_STATE_HOME` 修改。
+- **额外名额**（`extra_builds`）要求负载低于核心数的 40%，并且有 40% 的内存可用。
+
 ## 限制
 
-- 只支持 macOS。完整功能需要 Xcode 27 或更新，在 Xcode 27.3 上测试过。
+- 没有 Mac 就没有 `xcodebuild`，所以 `xcode` 命令和共享编译缓存只能在 macOS 上用。其他系统见 [Linux 和 Windows](#linux-和-windows)。
+- 完整功能需要 Xcode 27 或更新，在 Xcode 27.3 上测试过。
 - 运行时 `#filePath` 是 `/^wt/…`，所以用它读取文件的测试会失败。为这个 scheme 设置 `prefix_mapping = false`，代价是其他 worktree 的命中率降低。
 - worktree 和缓存的路径不能有空格，除非设置 `prefix_mapping = false`。
 - 构建不更新 Xcode 索引。

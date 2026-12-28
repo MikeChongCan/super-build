@@ -23,7 +23,7 @@ import (
 
 // RunRequest is one `super-build spm` command.
 type RunRequest struct {
-	Action      string // build or test
+	Action      string // build, test or app
 	Package     string
 	PackagePath string
 	LogPath     string
@@ -40,6 +40,11 @@ type RunRequest struct {
 	Alone       bool          // no other build runs at the same time
 	ExtraArgs   []string
 	DryRun      bool
+
+	// For the action app.
+	Configuration string
+	IPA           bool
+	Sign          bool
 }
 
 // ListPackages returns the package names in packages_dir, sorted.
@@ -103,10 +108,10 @@ func findPackage(env *xcode.Env, req RunRequest) (string, error) {
 	return dir, nil
 }
 
-// Execute runs `swift build` or `swift test`. Progress lines go to progress.
+// Execute runs `swift build`, `swift test` or `xtool dev build`. Progress lines go to progress.
 func Execute(ctx context.Context, env *xcode.Env, req RunRequest, progress io.Writer) *model.Result {
 	start := time.Now()
-	res := model.NewResult("spm_" + req.Action)
+	res := model.NewResult(operationName(req))
 	res.Timing = &model.TimingInfo{StartedAt: start.Format(time.RFC3339)}
 	env.WarnSettings(progress)
 	res.Hints = append(res.Hints, env.Settings.Warnings...)
@@ -122,14 +127,15 @@ func execute(ctx context.Context, env *xcode.Env, req RunRequest, progress io.Wr
 	if err != nil {
 		return err
 	}
-	sel, err := xcode.SelectXcode(env)
+	t, err := findTool(env, req)
 	if err != nil {
 		return err
 	}
 	name := filepath.Base(dir)
 	unit := xcode.LogUnit("spm", dir)
 
-	useCache := env.Settings.SPMBuildDir == config.SPMBuildDirCache && !hasPathFlag(req.ExtraArgs)
+	// xtool always builds in the folder .build of the package.
+	useCache := env.Settings.SPMBuildDir == config.SPMBuildDirCache && !hasPathFlag(req.ExtraArgs) && req.Action != ActionApp
 	if useCache && env.Settings.DerivedData != "" {
 		useCache = false
 		fmt.Fprintf(progress, "super-build: note: SUPER_BUILD_DERIVED_DATA is set, so SwiftPM keeps using %s\n", filepath.Join(dir, ".build"))
@@ -144,8 +150,8 @@ func execute(ctx context.Context, env *xcode.Env, req RunRequest, progress io.Wr
 		}
 	}
 
-	argv := append([]string{"xcrun", "swift", req.Action}, arguments(req, scratchPath)...)
-	res.Target = &model.TargetInfo{Package: name, Platform: "macos", XcodeVersion: sel.Version, DeveloperDir: sel.DeveloperDir}
+	argv := append(t.argv, arguments(req, scratchPath)...)
+	res.Target = &model.TargetInfo{Package: name, Platform: t.platform, Configuration: req.Configuration, XcodeVersion: t.sel.Version, DeveloperDir: t.sel.DeveloperDir}
 	res.Paths = &model.PathsInfo{RepoRoot: env.RepoRoot, ScratchPath: scratchPath}
 	if req.DryRun {
 		res.DryRun = &model.DryRunInfo{Command: argv}
@@ -171,7 +177,7 @@ func execute(ctx context.Context, env *xcode.Env, req RunRequest, progress io.Wr
 	turn.Announce(progress)
 
 	// Before the slot: a second build of this package fails now, and not after a long time in line.
-	if useCache {
+	if useCache || req.Action == ActionApp { // two runs of xtool would write the same app
 		ddLock, err := env.Store.Lock(cache.DerivedData, unit, env.Settings.LockWait)
 		if err != nil {
 			return err
@@ -189,7 +195,7 @@ func execute(ctx context.Context, env *xcode.Env, req RunRequest, progress io.Wr
 	}
 
 	waiting := time.Now()
-	slot, err := env.TakeSlot(ctx, "spm "+req.Action, req.WaitTimeout, req.Alone, turn, progress)
+	slot, err := env.TakeSlot(ctx, strings.ReplaceAll(operationName(req), "_", " "), req.WaitTimeout, req.Alone, turn, progress)
 	if err != nil {
 		res.Timing.WaitedMS = time.Since(waiting).Milliseconds()
 		return err
@@ -198,7 +204,7 @@ func execute(ctx context.Context, env *xcode.Env, req RunRequest, progress io.Wr
 	if slot != nil {
 		res.Timing.WaitedMS = slot.Waited.Milliseconds()
 	}
-	ctx, cancel := turn.WithTimeLimit(ctx, "swift "+req.Action)
+	ctx, cancel := turn.WithTimeLimit(ctx, t.name)
 	defer cancel()
 
 	if useCache {
@@ -242,12 +248,12 @@ func execute(ctx context.Context, env *xcode.Env, req RunRequest, progress io.Wr
 	}
 	defer logFile.Close()
 	res.Paths.RawLogPath = logPath
-	fmt.Fprintf(progress, "super-build: log %s\nsuper-build: swift %s, package %s\n", logPath, req.Action, name)
+	fmt.Fprintf(progress, "super-build: log %s\nsuper-build: %s, package %s\n", logPath, t.name, name)
 
 	parser := logparse.New(logparse.Options{RepoRoot: env.RepoRoot, TailLines: env.Settings.TailLines})
 	command, args := slot.Command(argv[0], argv[1:])
 	run, runErr, logErr := logparse.Run(ctx, parser, logFile, proc.RunOptions{
-		Name: command, Args: args, Dir: dir, Env: append(xcode.EnvWithDeveloperDir(nil, sel.DeveloperDir), slot.Env()...),
+		Name: command, Args: args, Dir: dir, Env: append(xcode.EnvWithDeveloperDir(nil, t.sel.DeveloperDir), slot.Env()...),
 	})
 	parser.ApplyToResult(res, run.ExitCode)
 	res.ExitCode = run.ExitCode
@@ -256,7 +262,7 @@ func execute(ctx context.Context, env *xcode.Env, req RunRequest, progress io.Wr
 	openLog := "less " + logPath
 	switch {
 	case runErr != nil || run.TimedOut:
-		return xcode.ChildError(ctx, "swift "+req.Action, run, runErr)
+		return xcode.ChildError(ctx, t.name, run, runErr)
 	case run.ExitCode != 0 && req.Action == "test" && res.Summary.TestsFailed > 0:
 		return model.Errorf(model.CodeTestFailed, "%d of %d tests failed", res.Summary.TestsFailed, res.Summary.TestsTotal).
 			Steps("Fix the problems in `failing_tests`", openLog)
@@ -273,10 +279,26 @@ func execute(ctx context.Context, env *xcode.Env, req RunRequest, progress io.Wr
 		return model.Errorf(model.CodeTestFailed, "the test process ended before all tests ran, with exit code 0: %d tests reported a result", res.Summary.TestsTotal).
 			Steps("Find the test that ends the process, for example with exit(0): it is one of those that started and have no result", openLog)
 	}
+	if req.Action == ActionApp {
+		if res.Paths.AppPath, err = builtApp(logPath, dir); err != nil {
+			res.OK = false
+			return err
+		}
+	}
 	return nil
 }
 
+func operationName(req RunRequest) string {
+	if req.Action == ActionApp {
+		return "xtool_build"
+	}
+	return "spm_" + req.Action
+}
+
 func arguments(req RunRequest, scratchPath string) []string {
+	if req.Action == ActionApp {
+		return appArguments(req)
+	}
 	var out []string
 	if scratchPath != "" {
 		out = append(out, "--scratch-path", scratchPath)

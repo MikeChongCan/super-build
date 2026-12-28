@@ -43,13 +43,17 @@ const (
 
 var (
 	// file:line:col: error|fatal error|warning: message
+	// Colors and links for a terminal. The build system swiftbuild writes them to a pipe too.
+	reTerminal = regexp.MustCompile(`\x1b(?:\[[0-9;?]*[A-Za-z]|\][^\x07\x1b]*(?:\x07|\x1b\\))`)
+
 	reDiagCol = regexp.MustCompile(`^(.+?):(\d+):(\d+):\s*(fatal error|error|warning):\s*(.+)$`)
 	// file:line: error|fatal error|warning: message
 	reDiagNoCol = regexp.MustCompile(`^(.+?):(\d+):\s*(fatal error|error|warning):\s*(.+)$`)
 	// XCTest assertion: /path/Foo.swift:31: error: -[Suite.Class testBar] : message
-	reXCTestAssert = regexp.MustCompile(`^(.+?):(\d+):\s*error:\s*-\[([^\]]+)\s+([^\]]+)\]\s*:\s*(.+)$`)
+	// Linux writes Suite.testName. Every XCTest name starts with "test", and other lines must not match.
+	reXCTestAssert = regexp.MustCompile(`^(.+?):(\d+):\s*error:\s*(?:-\[([^\]]+)\s+([^\]]+)\]|([^\s.:']+)\.(test[^\s:']*))\s*:\s*(.+)$`)
 	// XCTest case result: Test Case '-[Suite.Class testBar]' passed|failed|skipped (0.412 seconds).
-	reXCTestCase = regexp.MustCompile(`Test Case '-\[([^\]]+)\s+([^\]]+)\]' (passed|failed|skipped) \(([0-9.]+) seconds\)\.`)
+	reXCTestCase = regexp.MustCompile(`Test Case '(?:-\[([^\]]+)\s+([^\]]+)\]|([^\s.:']+)\.(test[^\s:']*))' (passed|failed|skipped) \(([0-9.]+) seconds\)`)
 	// XCTest suite summary: Executed 1 test, with 0 failures (0 unexpected) in 0.688 (0.689) seconds
 	reXCTestExecuted = regexp.MustCompile(`Executed (\d+) tests?, with (\d+) failures?`)
 
@@ -209,7 +213,11 @@ func (p *Parser) ParseReader(r io.Reader) error {
 
 // FeedLine ingests one raw log line.
 func (p *Parser) FeedLine(raw string) {
-	line := strings.TrimRight(raw, "\r")
+	line := raw
+	if strings.Contains(raw, "\x1b") {
+		line = reTerminal.ReplaceAllString(raw, "")
+	}
+	line = strings.TrimRight(line, "\r")
 	p.pushTail(line)
 	trimmed := strings.TrimSpace(line)
 
@@ -271,7 +279,7 @@ func (p *Parser) FeedLine(raw string) {
 	if m := reXCTestAssert.FindStringSubmatch(line); m != nil {
 		lineNum, _ := strconv.Atoi(m[2])
 		disp, rawF := UnmapPath(m[1], p.repoRoot, p.derivedData)
-		suite, name := m[3], m[4]
+		suite, name := m[3]+m[5], m[4]+m[6] // the form of macOS or of Linux
 		key := suite + "::" + name
 		if _, exists := p.xctestAsserts[key]; !exists {
 			p.xctestAssertOrder = append(p.xctestAssertOrder, key)
@@ -281,7 +289,7 @@ func (p *Parser) FeedLine(raw string) {
 				file:    disp,
 				rawFile: rawF,
 				line:    lineNum,
-				message: strings.TrimSpace(m[5]),
+				message: strings.TrimSpace(m[7]),
 			}
 		}
 		return
@@ -289,8 +297,8 @@ func (p *Parser) FeedLine(raw string) {
 
 	// 2. XCTest test case completion.
 	if m := reXCTestCase.FindStringSubmatch(trimmed); m != nil {
-		suite, name, status := m[1], m[2], m[3]
-		durSec, _ := strconv.ParseFloat(m[4], 64)
+		suite, name, status := m[1]+m[3], m[2]+m[4], m[5]
+		durSec, _ := strconv.ParseFloat(m[6], 64)
 		durMS := int64(math.Round(durSec * 1000))
 		p.timings = append(p.timings, model.TestTiming{Suite: suite, Name: name, DurationMS: durMS})
 		switch status {

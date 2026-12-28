@@ -412,6 +412,9 @@ let t: PackageDescription.Target.Dependency = "x"`, "", true},
 
 // The wrapper must remove everything from the link command that is different in each worktree.
 func TestLinkerWrapper(t *testing.T) {
+	if !exists("/bin/zsh") {
+		t.Skip("only Xcode runs the wrapper, and every Mac has /bin/zsh")
+	}
 	dir := t.TempDir()
 	write(t, filepath.Join(dir, "bin", "xcrun"), "#!/bin/sh\necho \"$*\" > \"$TRACE\"\nwhile [ $# -gt 0 ]; do [ \"$1\" = -o ] && echo linked > \"$2\"; shift; done\n")
 	linker, err := installLinker(filepath.Join(dir, "tools"))

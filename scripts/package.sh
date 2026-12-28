@@ -1,6 +1,6 @@
 #!/bin/bash
 # Usage: scripts/package.sh VERSION OUTDIR     (VERSION has no "v": 0.1.0)
-# Builds the release archives for arm64 and amd64 and checksums.txt, and checks the native binary.
+# Builds the release archives for macOS and Linux, each for arm64 and amd64, and checksums.txt, and checks the native binary.
 set -euo pipefail
 
 version=${1:?usage: scripts/package.sh VERSION OUTDIR}
@@ -17,10 +17,10 @@ trap 'rm -rf "${work:?}"' EXIT
 go_license=$(go env GOROOT)/LICENSE
 [ -f "$go_license" ] || go_license=$(go env GOROOT)/../LICENSE # Homebrew
 
-export CGO_ENABLED=0 GOOS=darwin COPYFILE_DISABLE=1
-for arch in arm64 amd64; do
-  export GOARCH=$arch
-  name=super-build_${version}_darwin_$arch
+export CGO_ENABLED=0 COPYFILE_DISABLE=1
+for target in darwin_arm64 darwin_amd64 linux_arm64 linux_amd64; do
+  export GOOS=${target%_*} GOARCH=${target#*_}
+  name=super-build_${version}_$target
   dir=$work/$name
   mkdir -p "$dir/third-party-licenses/go"
   go build -trimpath -ldflags "-s -w -X github.com/MikeChongCan/super-build/internal/version.version=$version" \

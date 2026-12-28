@@ -274,3 +274,60 @@ func TestUnfinishedTestRuns(t *testing.T) {
 		}
 	}
 }
+
+// XCTest on Linux writes Suite.test and not -[Module.Suite test].
+func TestXCTestOnLinux(t *testing.T) {
+	p := New(Options{RepoRoot: "/r"})
+	for _, line := range []string{
+		"Test Suite 'All tests' started at 2026-12-28 10:00:00.000",
+		"Test Case 'OldTests.testOne' started at 2026-12-28 10:00:00.000",
+		"Test Case 'OldTests.testOne' passed (0.25 seconds)",
+		"/r/Tests/T.swift:4: error: OldTests.testTwo : XCTAssertEqual failed: (\"3\") is not equal to (\"2\") - ",
+		"Test Case 'OldTests.testTwo' failed (0.5 seconds)",
+		"/r/Tests/T.swift:9: error: OldTests.test登录 : XCTAssertTrue failed - ",
+		"Test Case 'OldTests.test登录' failed (0.5 seconds)",
+	} {
+		p.FeedLine(line)
+	}
+	r := &model.Result{}
+	p.ApplyToResult(r, 1)
+	if s := r.Summary; s.TestsPassed != 1 || s.TestsFailed != 2 || len(r.FailingTests) != 2 {
+		t.Fatalf("%+v, %+v", s, r.FailingTests)
+	}
+	if f := r.FailingTests[0]; f.Suite != "OldTests" || f.Name != "testTwo" || f.Line != 4 || !strings.Contains(f.Message, "is not equal") {
+		t.Errorf("%+v", f)
+	}
+}
+
+func TestDiagnosticIsNotALinuxTest(t *testing.T) {
+	p := New(Options{RepoRoot: "/r"})
+	p.FeedLine("/r/check.sh:3: error: Info.plist : missing key")
+	r := &model.Result{}
+	p.ApplyToResult(r, 65)
+	if r.Summary.TestsFailed != 0 || len(r.FailingTests) != 0 || len(r.Errors) != 1 || r.Errors[0].Line != 3 {
+		t.Errorf("%+v, %+v, %+v", r.Summary, r.FailingTests, r.Errors)
+	}
+}
+
+// Output of swift build in Swift 6.4, whose default build system writes colors and links to a pipe.
+func TestTerminalCodes(t *testing.T) {
+	p := New(Options{RepoRoot: "/r", TailLines: 5})
+	for _, line := range []string{
+		"/r/Sources/Demo.swift:1:28: \x1b[1;31merror: \x1b[1;39mcannot convert\x1b[0;0m",
+		"\x1b[0;36m1 |\x1b[0;0m public func two() -> Int { \x1b[4;39m\"x\"\x1b[0;0m }",
+		"/r/Sources/Demo.swift:2:25: \x1b[1;33mwarning: \x1b[1;39mnever used\x1b[0;0m [#\x1b]8;;https://example.com/no-usage\x1b\\NoUsage\x1b]8;;\x1b\\]",
+	} {
+		p.FeedLine(line)
+	}
+	r := &model.Result{}
+	p.ApplyToResult(r, 1)
+	if len(r.Errors) != 1 || r.Errors[0].File != "Sources/Demo.swift" || r.Errors[0].Line != 1 || r.Errors[0].Message != "cannot convert" {
+		t.Errorf("errors %+v", r.Errors)
+	}
+	if len(r.Warnings) != 1 || r.Warnings[0].Line != 2 || r.Warnings[0].Message != "never used [#NoUsage]" {
+		t.Errorf("warnings %+v", r.Warnings)
+	}
+	if strings.Contains(strings.Join(r.Tail, ""), "\x1b") {
+		t.Errorf("tail %q", r.Tail)
+	}
+}

@@ -23,7 +23,7 @@ import (
 	"github.com/MikeChongCan/super-build/internal/paths"
 )
 
-// The tests run the real CLI, because the locks belong to processes. Only `xcrun swift` is a script.
+// The tests run the real CLI, because the locks belong to processes. Only `xcrun` or, on Linux, `swift` is a script.
 var cli string
 
 func TestMain(m *testing.M) {
@@ -75,6 +75,7 @@ echo "$name" >> "$TMP_ROOT/order"
 echo $$ > pid.new && mv pid.new pid
 while [ ! -e go ] && [ -d "$TMP_ROOT" ]; do sleep 0.05; done
 `)
+	write(t, filepath.Join(m.tmp, "bin", "swift"), "#!/bin/sh\nexec xcrun swift \"$@\"\n")
 	m.vars = []string{
 		"HOME=" + m.tmp, "PATH=" + filepath.Join(m.tmp, "bin") + ":/usr/bin:/bin", "TMP_ROOT=" + m.tmp, "CLI=" + cli,
 		"DEVELOPER_DIR=" + filepath.Join(m.tmp, "dev"), "SUPER_BUILD_SLOTS_DIR=" + m.dir, "SUPER_BUILD_MAX_PARALLEL=1",
