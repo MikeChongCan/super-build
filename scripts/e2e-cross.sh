@@ -55,13 +55,19 @@ cd "$pkg"
 swift --version
 swift sdk list
 
+# The Swift SDKs do not say where the SwiftShims module is, so the compiler cannot build the Swift
+# module of the Apple SDK. The swiftc wrapper of apple-cross-action has the same options.
+shims=$(field <(swift -print-target-info | sed 's/" *: *"/":"/') runtimeResourcePath)/shims
+[ -f "$shims/module.modulemap" ] || fail "no SwiftShims in $shims"
+flags=(-Xswiftc -I -Xswiftc "$shims" -Xswiftc -Xcc -Xswiftc -isystem -Xswiftc -Xcc -Xswiftc "$shims")
+
 # The default build system, swiftbuild, looks for the platform folders of an Xcode, and these Swift
 # SDKs have none.
 # build NAME SDK PLATFORM MACHO: builds with the Swift SDK, checks the JSON result has PLATFORM, and
 # that the program is an arm64 Mach-O executable with MACHO in LC_BUILD_VERSION.
 build() {
   local name=$1 sdk=$2 platform=$3 macho=$4 out=$work/$1.json scratch program headers found
-  "$sb" spm build --build-system native -- --swift-sdk "$sdk" >"$out" || fail "$(log "$out")"
+  "$sb" spm build --build-system native -- --swift-sdk "$sdk" "${flags[@]}" >"$out" || fail "$(log "$out")"
   has "$out" '"ok":true' "\"platform\":\"$platform\""
   scratch=$(field "$out" scratch_path)
   program=$(find "$scratch" -type f -name Demo -perm -u+x | head -n 1)
@@ -79,7 +85,7 @@ build iOS "$SWIFT_IOS_SDK_ARM64" ios-device ios
 
 echo 'let wrong: Int = "x"' >>Sources/Demo/main.swift
 for sdk in "$SWIFT_SDK_ARM64" "$SWIFT_IOS_SDK_ARM64"; do
-  if "$sb" spm build --build-system native -- --swift-sdk "$sdk" >"$work/error.json"; then fail "wrong code compiled for $sdk"; fi
+  if "$sb" spm build --build-system native -- --swift-sdk "$sdk" "${flags[@]}" >"$work/error.json"; then fail "wrong code compiled for $sdk"; fi
   has "$work/error.json" '"error_code":"build_failed"' '"file":"Sources/Demo/main.swift"' '"line":3'
   echo "  ok: a compile error for $sdk has a file and a line"
 done
