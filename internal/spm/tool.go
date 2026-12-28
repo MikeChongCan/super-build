@@ -1,6 +1,7 @@
 package spm
 
 import (
+	"cmp"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -47,7 +48,45 @@ func findTool(env *xcode.Env, req RunRequest) (t tool, err error) {
 	if config.HasXcode() {
 		t.argv, t.platform = append([]string{"xcrun"}, t.argv...), config.PlatformMacOS
 	}
+	t.platform = targetPlatform(req, t.platform)
 	return t, nil
+}
+
+// targetPlatform returns the platform that --triple or --swift-sdk names, and host without them.
+// It is empty for other platforms, and when the name does not say one, for example a Swift SDK
+// artifact ID.
+func targetPlatform(req RunRequest, host string) string {
+	target := cmp.Or(flagValue(req.ExtraArgs, "--triple"), req.Triple, flagValue(req.ExtraArgs, "--swift-sdk"))
+	switch {
+	case target == "":
+		return host
+	case strings.HasSuffix(target, "-macabi"): // Mac Catalyst has "ios" in its triple
+		return config.PlatformMacOS
+	case strings.Contains(target, "-apple-ios"):
+		if strings.HasSuffix(target, "-simulator") {
+			return config.PlatformIOSSimulator
+		}
+		return config.PlatformIOSDevice
+	case strings.Contains(target, "-apple-macos"), strings.Contains(target, "-apple-darwin"):
+		return config.PlatformMacOS
+	case strings.Contains(target, "-android"): // Android triples also have "linux"
+		return "android"
+	case strings.Contains(target, "-linux"):
+		return "linux"
+	}
+	return ""
+}
+
+// flagValue returns the value of the last flag in args, as swift reads it.
+func flagValue(args []string, flag string) (value string) {
+	for i, a := range args {
+		if v, ok := strings.CutPrefix(a, flag+"="); ok {
+			value = v
+		} else if a == flag && i+1 < len(args) {
+			value = args[i+1]
+		}
+	}
+	return value
 }
 
 func appArguments(req RunRequest) []string {

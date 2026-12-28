@@ -1,0 +1,31 @@
+name: Apple cross
+
+# Not a job in ci.yml: release.yml calls ci.yml, and a failure of this young third-party action
+# must not block a release. accept-apple-sdk-license accepts the Apple Xcode and SDKs agreement.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  apple-cross:
+    runs-on: ubuntu-24.04 # the action needs this image
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: ShintoKosei/apple-cross-action/actions/setup@28b9257b7a1e3605aae98864d1dd5141203909a5 # v1.7.1
+        with:
+          accept-apple-sdk-license: "true"
+          enable-ios: "true"
+          install-swift: "true"
+      - run: scripts/e2e-cross.sh
