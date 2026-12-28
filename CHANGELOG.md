@@ -4,6 +4,8 @@ All important changes are in this file. The format is [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+## [0.11.1] - 2026-12-28
+
 ### Fixed
 
 - After 15 minutes, a build can start a background cleanup if the drop in free disk space suggests the build folders have exceeded `max_total_gb`. Previously, cleanup could take 6 hours to start.
