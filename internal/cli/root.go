@@ -17,6 +17,7 @@ import (
 	"github.com/MikeChongCan/super-build/internal/model"
 	"github.com/MikeChongCan/super-build/internal/proc"
 	"github.com/MikeChongCan/super-build/internal/render"
+	"github.com/MikeChongCan/super-build/internal/update"
 	"github.com/MikeChongCan/super-build/internal/version"
 	"github.com/MikeChongCan/super-build/internal/xcode"
 )
@@ -94,7 +95,7 @@ Agents: run "super-build skill" for the workflow and "super-build schema" for al
 	}
 	root.AddCommand(
 		a.initCmd(), a.xcodeCmd(), a.spmCmd(), a.slotCmd(), a.targetsCmd(), a.appCmd(), a.cacheCmd(), a.doctorCmd(),
-		a.schemaCmd(), a.skillCmd(), a.mcpCmd(), a.versionCmd(),
+		a.schemaCmd(), a.skillCmd(), a.mcpCmd(), a.versionCmd(), a.updateCmd(),
 	)
 	for _, cmd := range root.Commands() {
 		if cmd.HasSubCommands() && cmd.RunE == nil {
@@ -286,6 +287,47 @@ func (a *app) versionCmd() *cobra.Command {
 			return r, nil
 		}),
 	}
+}
+
+// updateTimeout is enough for a slow network, and ends a connection that hangs.
+const updateTimeout = 5 * time.Minute
+
+func (a *app) updateCmd() *cobra.Command {
+	req := update.Request{Self: a.opts.Self, Current: version.String()}
+	cmd := &cobra.Command{
+		Use: "update [VERSION]", Short: "Replace this super-build with the latest release", Args: cobra.MaximumNArgs(1),
+		Long: `Replace this super-build with the latest release from GitHub, or with VERSION.
+
+It checks the SHA-256 of the download first. Builds that run now are not disturbed. Only a VERSION
+argument can install an older release.`,
+		RunE: a.work("update", func(c *cobra.Command, args []string) (*model.Result, error) {
+			limit, err := a.duration("--timeout", a.timeout)
+			if err != nil {
+				return nil, err
+			}
+			if limit == 0 {
+				limit = updateTimeout
+			}
+			ctx, cancel := context.WithTimeout(c.Context(), limit)
+			defer cancel()
+			if len(args) > 0 {
+				req.Version = args[0]
+			}
+			r := model.NewResult("update")
+			r.Update, err = update.Run(ctx, req)
+			if err != nil {
+				return r.Fail(err), nil
+			}
+			r.OK, r.Message = true, update.Message(r.Update)
+			if r.Update.Changed {
+				r.Hints = append(r.Hints, "Projects with their own copy of the skill: run super-build skill install --force there")
+			}
+			return r, nil
+		}),
+	}
+	cmd.Flags().BoolVar(&req.Check, "check", false, "only say if there is a new release")
+	cmd.Flags().BoolVar(&req.Force, "force", false, "also replace a build from source, or install the same version again")
+	return cmd
 }
 
 func (a *app) mcpCmd() *cobra.Command {

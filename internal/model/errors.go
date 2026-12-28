@@ -38,6 +38,7 @@ const (
 	CodeDoctorFailed      ErrorCode = "doctor_failed"
 	CodeJobNotFound       ErrorCode = "job_not_found"
 	CodeBinaryChanged     ErrorCode = "binary_changed"
+	CodeUpdateFailed      ErrorCode = "update_failed"
 	CodeChild             ErrorCode = "child_error"
 	CodeInternal          ErrorCode = "internal_error"
 )
@@ -85,6 +86,7 @@ var ErrorInfos = []ErrorInfo{
 	{CodeDoctorFailed, ExitFailure, "`doctor` found a problem that stops builds.", []string{"super-build doctor"}},
 	{CodeJobNotFound, ExitUsage, "The MCP server has no job with this id.", []string{"Start a new job with the job_start tool"}},
 	{CodeBinaryChanged, ExitFailure, "The super-build binary changed while its MCP server ran.", []string{"Restart the super-build MCP server in your client"}},
+	{CodeUpdateFailed, ExitFailure, "`update` did not install the release.", []string{"Read `message`, fix the problem, then run: super-build update", "Or install by hand: https://github.com/MikeChongCan/super-build#install"}},
 	{CodeChild, ChildExitCode, "A child super-build process ended without a JSON result.", []string{"super-build doctor"}},
 	{CodeInternal, ExitFailure, "An unexpected error, for example a file system error.", []string{"super-build doctor"}},
 }

@@ -20,7 +20,9 @@ super-build is one binary for macOS. This installs the latest version from [GitH
 curl -fsSL https://raw.githubusercontent.com/MikeChongCan/super-build/main/install.sh | bash
 ```
 
-[`install.sh`](install.sh) selects the archive for your Mac, checks its SHA-256 and writes `~/.local/bin/super-build`. It needs no `sudo`. Run it again to update.
+[`install.sh`](install.sh) selects the archive for your Mac, checks its SHA-256 and writes `~/.local/bin/super-build`. It needs no `sudo`.
+
+To update, run `super-build update`. It runs the same installer for the folder of the `super-build` that you use, and does nothing when you have the latest release. `super-build update --check` only looks. `super-build update 0.10.0` installs that version. Versions before 0.11.0 do not have this command: run the installer again.
 
 <details>
 <summary>Other ways to install</summary>

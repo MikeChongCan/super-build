@@ -18,7 +18,9 @@ super-build 是一个 macOS 命令行程序，只有一个二进制文件。这�
 curl -fsSL https://raw.githubusercontent.com/MikeChongCan/super-build/main/install.sh | bash
 ```
 
-[`install.sh`](install.sh) 选择适合你的 Mac 的压缩包，检查 SHA-256，然后写入 `~/.local/bin/super-build`，不需要 `sudo`。再运行一次就是更新。
+[`install.sh`](install.sh) 选择适合你的 Mac 的压缩包，检查 SHA-256，然后写入 `~/.local/bin/super-build`，不需要 `sudo`。
+
+更新请运行 `super-build update`。它用同一个安装脚本，更新你正在使用的 `super-build` 所在的文件夹；已是最新版时什么也不做。`super-build update --check` 只检查，`super-build update 0.10.0` 安装指定版本。0.11.0 之前的版本没有这个命令，请重新运行安装脚本。
 
 其他方式：
 

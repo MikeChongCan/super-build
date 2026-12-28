@@ -9,7 +9,7 @@ Use `super-build` in place of `xcodebuild`. A second worktree then takes most bu
 
 ## Install
 
-When `super-build` is not found, download the installer, read it, then run it. It takes the latest binary from GitHub Releases, checks the SHA-256, and writes to `~/.local/bin`:
+When `super-build` is not found, download the installer, read it, then run it. It takes the latest binary from GitHub Releases, checks the SHA-256, and writes to `~/.local/bin`. To update an installed one, use `super-build update` (`--check` only looks):
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/MikeChongCan/super-build/main/install.sh -o "$TMPDIR/super-build-install.sh"
