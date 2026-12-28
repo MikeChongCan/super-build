@@ -182,6 +182,8 @@ xtool install PATH                           # put it on an iPhone; needs xtool 
 - **Folders:** the cache is in `~/.cache/super-build`, and the slots are in `~/.local/state/super-build/slots`. `XDG_CACHE_HOME` and `XDG_STATE_HOME` change them.
 - **Extra places** (`extra_builds`) need a load below 40% of the cores and 40% of the memory available.
 
+**Cross builds for Apple platforms.** `super-build spm build -- --swift-sdk ID` uses a Swift SDK that you installed. The [Apple cross workflow](.github/workflows/apple-cross.yml) gets such SDKs from [apple-cross-action](https://github.com/ShintoKosei/apple-cross-action) on an `ubuntu-24.04` runner. It builds a small Foundation program for macOS arm64 and iOS arm64, checks that each result is a Mach-O for that platform, and checks that a compile error has a file and a line. It does not run or sign the program. To use the action is to accept the [Apple Xcode and SDKs agreement](https://www.apple.com/legal/sla/docs/xcode.pdf).
+
 ## Limits
 
 - **Without a Mac** there is no `xcodebuild`, so the `xcode` commands and the shared compilation cache need macOS. See [Linux and Windows](#linux-and-windows) for what works there.

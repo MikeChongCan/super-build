@@ -528,3 +528,28 @@ func TestXtoolBuild(t *testing.T) {
 		t.Errorf("a compiler error: %+v", r)
 	}
 }
+
+func TestTargetPlatformOfCrossBuild(t *testing.T) {
+	env := newEnv(t, "true")
+	for _, c := range []struct {
+		triple, want string
+		args         []string
+	}{
+		{triple: "arm64-apple-ios", want: "ios-device"},
+		{triple: "arm64-apple-ios17.0-simulator", want: "ios-simulator"},
+		{triple: "arm64-apple-ios17.0-macabi", want: "macos"},
+		{args: []string{"--swift-sdk", "arm64-apple-macosx"}, want: "macos"},
+		{args: []string{"--swift-sdk=arm64-apple-ios"}, want: "ios-device"},
+		{args: []string{"--triple", "x86_64-unknown-linux-gnu"}, want: "linux"},
+		{args: []string{"--triple=aarch64-unknown-linux-android28"}, want: "android"},
+		// The triple decides the target, also with a Swift SDK.
+		{triple: "arm64-apple-macosx", args: []string{"--swift-sdk", "my-sdk"}, want: "macos"},
+		{triple: "arm64-apple-macosx", args: []string{"--triple", "arm64-apple-ios"}, want: "ios-device"},
+		{args: []string{"--swift-sdk", "my-sdk"}, want: ""},
+	} {
+		r := run(env, RunRequest{Action: "build", Package: "One", Triple: c.triple, ExtraArgs: c.args, DryRun: true})
+		if !r.OK || r.Target.Platform != c.want {
+			t.Errorf("triple %q, args %v: %+v, want platform %q", c.triple, c.args, r.Target, c.want)
+		}
+	}
+}
