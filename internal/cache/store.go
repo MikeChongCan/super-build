@@ -1,6 +1,7 @@
 package cache
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
@@ -223,6 +224,23 @@ func (s *Store) LockShared(k Kind, name string, wait time.Duration) (*Lock, erro
 // LockMachine takes an exclusive lock for work that must run only once on this Mac.
 func (s *Store) LockMachine(name, what string, wait time.Duration) (*Lock, error) {
 	return acquire(filepath.Join(s.Root, string(locks), name+".lock"), what, true, wait)
+}
+
+// LockSimulator waits until no other super-build run starts or slims the simulator. The holder can
+// restart it, so there is no wait limit after which a caller could use it anyway: only ctx ends the
+// wait. dir is the same for all cache folders, because simulators belong to the whole Mac.
+func LockSimulator(ctx context.Context, dir, udid string) (*Lock, error) {
+	path := filepath.Join(dir, "simulators", udid+".lock")
+	for {
+		lock, err := acquire(path, "the simulator "+udid, true, 200*time.Millisecond)
+		var e *model.Error
+		if err == nil || !errors.As(err, &e) || e.Code != model.CodeBusy {
+			return lock, err
+		}
+		if ctx.Err() != nil {
+			return nil, err
+		}
+	}
 }
 
 // Ensure creates the folder of a unit when it does not exist, and records its use. The caller

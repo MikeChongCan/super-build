@@ -39,6 +39,11 @@ type Project struct {
 	Xcode         Xcode             `toml:"xcode" json:"xcode,omitzero"`
 	Schemes       map[string]Scheme `toml:"schemes" json:"schemes,omitempty"`
 	SPM           SPM               `toml:"spm" json:"spm,omitzero"`
+	Simulator     Simulator         `toml:"simulator" json:"simulator,omitzero"`
+}
+
+type Simulator struct {
+	Keep []string `toml:"keep" json:"keep,omitempty" jsonschema:"Simulator services that the app or its tests need, for example store for push and StoreKit. A category or launchd label from: simslim profiles"`
 }
 
 type Xcode struct {
@@ -129,6 +134,7 @@ func LoadProject(repoRoot string) (*Project, error) {
 var (
 	settingName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*(\[[A-Za-z0-9_=*.,-]+\])*$`)
 	envName     = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+	serviceName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 )
 
 // WorktreeSetting is the build setting with the path of the worktree. Projects use it in
@@ -201,6 +207,11 @@ func (p *Project) validate() error {
 			if OwnsSetting(k) {
 				return fmt.Errorf("[schemes.%s.build_settings] super-build sets %s itself", name, k)
 			}
+		}
+	}
+	for _, name := range p.Simulator.Keep {
+		if !serviceName.MatchString(name) { // it becomes an argument of simslim
+			return fmt.Errorf("[simulator] keep: %q is not a valid name", name)
 		}
 	}
 	if _, err := ParseDuration(p.SPM.DefaultTimeout); err != nil {

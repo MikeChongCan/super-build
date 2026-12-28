@@ -86,6 +86,7 @@ func TestProjectRejects(t *testing.T) {
 		"platform":         {"version = 1\n[schemes.A]\nplatform = 'tvos'", "platform \"tvos\""},
 		"default scheme":   {"version = 1\ndefault_scheme = 'B'\n[schemes.A]\nplatform = 'macos'", "default_scheme"},
 		"option as name":   {"version = 1\n[schemes.A.build_settings]\n-skipMacroValidation = '1'", "not a valid name"},
+		"simulator option": {"version = 1\n[simulator]\nkeep = ['--except']", "is not a valid name"},
 		"cache setting":    {"version = 1\n[schemes.A.build_settings]\nCOMPILATION_CACHE_CAS_PATH = '/x'", "super-build sets COMPILATION_CACHE_CAS_PATH"},
 		"mapping setting":  {"version = 1\n[schemes.A.build_settings]\n\"SWIFT_OTHER_PREFIX_MAPPINGS[sdk=macosx*]\" = '/x'", "super-build sets SWIFT_OTHER_PREFIX_MAPPINGS"},
 		"own setting":      {"version = 1\n[schemes.A.build_settings]\nSUPER_BUILD_WORKTREE = '/x'", "super-build sets SUPER_BUILD_WORKTREE"},
@@ -420,6 +421,19 @@ func TestBuildOptOuts(t *testing.T) {
 		want := value == "true"
 		if err != nil || s.NoExtra != want || s.NoProjectLimit != want {
 			t.Errorf("opt-outs %q got %t %t, %v", value, s.NoExtra, s.NoProjectLimit, err)
+		}
+	}
+}
+
+func TestSlimSimulators(t *testing.T) {
+	const off = "[simulator]\nslim = false\n"
+	for _, tc := range []struct {
+		file, env string
+		want      bool
+	}{{"", "", true}, {off, "", false}, {off, "true", true}, {"", "false", false}} {
+		s, err := LoadSettings(environment(t, tc.file, map[string]string{"SUPER_BUILD_SLIM_SIMULATORS": tc.env}))
+		if err != nil || s.SlimSimulators != tc.want {
+			t.Errorf("file %q, variable %q: %v, %v", tc.file, tc.env, s.SlimSimulators, err)
 		}
 	}
 }

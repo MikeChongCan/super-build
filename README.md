@@ -144,6 +144,18 @@ One build already starts a compiler for every core. When many agents and CI jobs
 
 The locks are in `~/Library/Application Support/super-build/slots`, for all cache folders. `SUPER_BUILD_SLOTS_DIR` selects another folder; only builds with the same folder share a limit. If the folder is unavailable, super-build warns and runs without a parallel build limit. A plain `slot -- COMMAND` still observes `max_turn`. With parallel limits enabled, `slot` requires a working folder for `--alone` or a positive `--timeout`.
 
+## Slim simulators
+
+A simulator starts about 200 processes, and most apps do not need most of them. `xcode test` and `xcode run` turn off background services such as widgets, wallpaper and Siri with [simslim](https://github.com/MobAI-App/simslim) before they use a simulator. In one measurement with `simslim measure` (iPhone 17 Pro, iOS 27.3, no app), a simulator went from 227 processes and 1.87 GB to 74 processes and 601 MB. This saves memory. It does not make the compiler faster.
+
+- **Install:** `brew install mobai-app/tap/simslim`. super-build does not install it. Without it everything works as before, and `hints` in the result asks for it.
+- **The change stays** in the simulator, also for Xcode. The first time, the simulator starts twice, and this counts toward `--timeout` and `max_turn`. `simslim off UDID` restores it, but the next `xcode test` or `xcode run` slims it again unless you turn the function off.
+- **A running simulator is never restarted**, because somebody can be using it. When it still has all services, the result has the command to slim it.
+- **Your own selection stays.** When some services of a simulator are already off, super-build only turns on what `keep` names.
+- **Some functions do not work** in a slim simulator, for example push, StoreKit, HealthKit, the photo picker, universal links and iCloud. List what your app needs under `[simulator] keep` in `.super-build.toml`. `simslim profiles` shows all names. `simulator_slim.disabled` in the result shows what is off.
+- **Not covered:** the clones that `xcodebuild` makes for parallel tests, and a `--destination` without `id=`. Clones start with all services.
+- **Turn it off** with `slim = false` under `[simulator]` in the user config, or with `SUPER_BUILD_SLIM_SIMULATORS=false`.
+
 ## Limits
 
 - **macOS only.**
@@ -179,6 +191,9 @@ APP_LOG_LEVEL = "debug"
 [spm]
 packages_dir = "Packages"
 default_timeout = "15m"
+
+[simulator]
+keep = ["store"]              # services that the app needs, here push and StoreKit
 ```
 
 Host tools stay shared only with build settings that name no file, for example `SWIFT_VERSION`, `SWIFT_ACTIVE_COMPILATION_CONDITIONS`, `GCC_PREPROCESSOR_DEFINITIONS`, `MARKETING_VERSION` and the code signing settings, and only with plain values: no path, `$`, `@` or `{{worktree}}`. Every other setting still works, also one with a name of your own, but then the worktrees do not share host tools. Put such a setting in your Xcode target instead. super-build gives every build the setting `SUPER_BUILD_WORKTREE` with the path of the worktree. Use `$(SUPER_BUILD_WORKTREE)` in your `Info.plist` or in the settings of your target. This keeps the host tools shared. `build_settings` cannot change the settings that super-build needs for the cache, for example `COMPILATION_CACHE_CAS_PATH`.
@@ -204,6 +219,9 @@ skip_plugin_validation = false
 
 [spm]
 build_dir = "package" # or "cache" to put SwiftPM scratch folders in the managed cache
+
+[simulator]
+slim = true           # turn off simulator services that nobody needs
 ```
 
 `[spm] build_dir` (or `SUPER_BUILD_SPM_BUILD_DIR`) controls where SwiftPM puts build output. The default is `"package"` (`<package>/.build`). `"cache"` puts SwiftPM scratch folders in the managed cache, so `max_total_gb`, `min_free_gb`, `max_idle_days` and `cache clean` cover them. Passing `--scratch-path`, `--build-path` or `--package-path` after `--`, or setting `SUPER_BUILD_DERIVED_DATA`, keeps the custom or package location. Existing `.build` folders are never deleted; super-build prints a note on stderr. Scripts that read `.build` directly need `"package"` or the `paths.scratch_path` field from the JSON result.

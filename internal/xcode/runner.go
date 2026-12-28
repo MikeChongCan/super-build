@@ -613,11 +613,15 @@ func (r *run) build(ctx, launchCtx context.Context, start time.Time) error {
 		r.useHostTools(key)
 	}
 
+	if r.req.Action == "test" || r.req.Action == "test-without-building" {
+		r.slimSimulator(ctx)
+	}
 	if err := r.xcodebuild(ctx, logFile); err != nil {
 		return err
 	}
 	if r.req.Action == "run" {
 		r.slot.Release() // an app that only runs needs no slot
+		r.slimSimulator(launchCtx)
 		return r.launch(launchCtx)
 	}
 	return nil
@@ -676,6 +680,9 @@ func (r *run) buildError(p *logparse.Parser) error {
 				e.NextSteps = append(e.NextSteps, "If a test reads files through #filePath: set prefix_mapping = false in [schemes."+r.target.Scheme+"] of "+config.ProjectFile)
 				break
 			}
+		}
+		if s := r.res.SimulatorSlim; s != nil && len(s.Disabled) > 0 {
+			e.NextSteps = append(e.NextSteps, "If a test needs a simulator service that is off ("+strings.Join(s.Disabled, ", ")+"): add it to keep under [simulator] in "+config.ProjectFile+", for example keep = [\"store\"] for push and StoreKit")
 		}
 		return e
 	}

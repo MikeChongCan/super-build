@@ -117,6 +117,18 @@ agent 能用命令行时，请用命令行。不能用命令行的 agent 可以�
 
 锁文件在 `~/Library/Application Support/super-build/slots`，与缓存目录的设置无关。`SUPER_BUILD_SLOTS_DIR` 可以指定其他文件夹，只有使用同一个文件夹的构建才共用一个上限。文件夹不能用时，super-build 会给出警告，然后在没有并发限制的情况下运行。`slot -- COMMAND` 仍受 `max_turn` 限制。启用并发限制时，指定了 `--alone` 或正数 `--timeout` 的 `slot` 命令必须拿到名额才能运行。
 
+## 精简模拟器
+
+一个模拟器会启动约 200 个进程，大多数 App 用不到其中的大部分。`xcode test` 和 `xcode run` 使用模拟器之前，会用 [simslim](https://github.com/MobAI-App/simslim) 关闭小组件、壁纸、Siri 等后台服务。用 `simslim measure` 测过一次（iPhone 17 Pro，iOS 27.3，没有运行 App）：从 227 个进程、1.87 GB 降到 74 个进程、601 MB。它节省内存，不会加快编译。
+
+- **安装：** `brew install mobai-app/tap/simslim`。super-build 不会自动安装。没有安装时一切照旧，结果的 `hints` 会提示安装。
+- **设置会留在模拟器里**，在 Xcode 里使用时也有效。第一次精简时，模拟器会启动两次，这段时间计入 `--timeout` 和 `max_turn`。`simslim off UDID` 可以还原，但只要没有关闭此功能，下次 `xcode test` 或 `xcode run` 会再次精简。
+- **不会重启正在运行的模拟器**，因为可能有人在用。如果它还没有精简，结果里会给出精简命令。
+- **保留你自己的选择。** 如果模拟器已经关闭了一部分服务，super-build 只会打开 `keep` 里列出的服务。
+- **有些功能在精简后不能用**，例如推送、StoreKit、HealthKit、照片选择器、通用链接和 iCloud。在 `.super-build.toml` 的 `[simulator]` 里用 `keep = ["store"]` 列出 App 需要的服务。`simslim profiles` 显示所有名称，结果里的 `simulator_slim.disabled` 显示已关闭的类别。
+- **不包括：** `xcodebuild` 为并行测试创建的克隆，以及没有 `id=` 的 `--destination`。克隆启动时带有全部服务。
+- **关闭此功能：** 在用户配置的 `[simulator]` 里设置 `slim = false`，或设置 `SUPER_BUILD_SLIM_SIMULATORS=false`。
+
 ## 限制
 
 - 只支持 macOS。完整功能需要 Xcode 27 或更新，在 Xcode 27.3 上测试过。

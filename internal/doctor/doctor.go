@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -92,6 +93,15 @@ func Run(repo string, getenv func(string) string) *model.Result {
 		disk.Message += fmt.Sprintf(", and min_free_gb is %d, so every build cleans the cache", settings.Limits.MinFreeGB)
 	}
 	rep.Checks = append(rep.Checks, disk)
+
+	if settings.SlimSimulators {
+		slim := model.DoctorCheck{Name: "simulator_slim", Status: "ok", Message: "xcode test and xcode run slim simulators with simslim"}
+		if _, err := exec.LookPath("simslim"); err != nil {
+			slim.Status, slim.Message = "warn", xcode.SlimMissing
+			slim.Fix = "brew install mobai-app/tap/simslim"
+		}
+		rep.Checks = append(rep.Checks, slim)
+	}
 
 	builds := model.DoctorCheck{Name: "build_slots", Status: "ok", Message: "no limit for parallel builds"}
 	if settings.MaxBuilds > 0 {

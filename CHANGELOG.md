@@ -4,6 +4,12 @@ All important changes are in this file. The format is [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+### Added
+
+- `xcode test` and `xcode run` slim the simulator with [simslim](https://github.com/MobAI-App/simslim) before they use it. This turns off background services such as widgets and Siri, so the simulator needs less memory. It is on by default. Set `slim = false` under `[simulator]` in the user config, or `SUPER_BUILD_SLIM_SIMULATORS=false`, to turn it off. A running simulator is never restarted.
+- `[simulator] keep` in `.super-build.toml` names the services that an app or its tests need, for example `keep = ["store"]` for push and StoreKit. Older super-build versions reject this key.
+- `simulator_slim` in the result says which services are off. When simslim is not installed, `hints` and `doctor` ask to install it.
+
 ## [0.10.0] - 2026-12-27
 
 ### Added

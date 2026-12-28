@@ -45,6 +45,7 @@ type Result struct {
 	Timing        *TimingInfo        `json:"timing,omitempty"`
 	Cache         *CacheMetrics      `json:"cache,omitempty"`
 	HostTools     *HostToolsInfo     `json:"host_tools,omitempty"`
+	SimulatorSlim *SimulatorSlimInfo `json:"simulator_slim,omitempty"`
 	Summary       *SummaryInfo       `json:"summary,omitempty"`
 	Errors        []Diagnostic       `json:"errors,omitempty"`
 	Warnings      []Diagnostic       `json:"warnings,omitempty"`
@@ -80,6 +81,20 @@ const (
 	HostToolsShared   HostToolsState = "shared"
 	HostToolsIsolated HostToolsState = "isolated"
 	HostToolsUnused   HostToolsState = "unused"
+)
+
+// SimulatorSlimInfo says whether the simulator ran without unneeded background services.
+type SimulatorSlimInfo struct {
+	State    SimulatorSlimState `json:"state" jsonschema:"slim or stock"`
+	Reason   string             `json:"reason"`
+	Disabled []string           `json:"disabled,omitempty" jsonschema:"Service categories that are completely or partly off. The app cannot use them"`
+}
+
+type SimulatorSlimState string
+
+const (
+	SimulatorSlim  SimulatorSlimState = "slim"
+	SimulatorStock SimulatorSlimState = "stock"
 )
 
 type InitReport struct {
