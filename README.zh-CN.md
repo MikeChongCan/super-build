@@ -149,7 +149,7 @@ agent 能用命令行时，请用命令行。不能用命令行的 agent 可以�
 - **文件夹：** 缓存在 `~/.cache/super-build`，名额在 `~/.local/state/super-build/slots`。可以用 `XDG_CACHE_HOME` 和 `XDG_STATE_HOME` 修改。
 - **额外名额**（`extra_builds`）要求负载低于核心数的 40%，并且有 40% 的内存可用。
 
-**交叉构建 Apple 平台。** `super-build spm build -- --swift-sdk ID` 使用你已安装的 Swift SDK。配合 apple-cross-action 时，SwiftPM 还需要 `PATH` 里有一个能生成 Apple 库的 `libtool`：像 [`scripts/e2e-cross.sh`](scripts/e2e-cross.sh) 那样，把 LLVM 的 `llvm-libtool-darwin` 链接为 `libtool`。[Apple cross 工作流](.github/workflows/apple-cross.yml)在 `ubuntu-24.04` runner 上用 [apple-cross-action](https://github.com/ShintoKosei/apple-cross-action) 获得这样的 SDK。它为 macOS arm64 和 iOS arm64 构建一个使用 Foundation 的小程序，检查结果是对应平台的 Mach-O，并检查编译错误带有文件和行号。它不运行程序，也不签名。使用这个 action 即表示接受 [Apple Xcode 和 SDK 协议](https://www.apple.com/legal/sla/docs/xcode.pdf)。
+**交叉构建 Apple 平台。** `super-build spm build -- --swift-sdk ID` 使用你已安装的 Swift SDK。配合 apple-cross-action 时，SwiftPM 还需要 `PATH` 里有一个能生成 Apple 库的 `libtool`：像 [`scripts/e2e-cross.sh`](scripts/e2e-cross.sh) 那样，把 LLVM 的 `llvm-libtool-darwin` 链接为 `libtool`；还要 unset action 设置的 `SDKROOT`，否则 `Package.swift` 无法编译。这两步脚本里都有。[Apple cross 工作流](.github/workflows/apple-cross.yml)在 `ubuntu-24.04` runner 上用 [apple-cross-action](https://github.com/ShintoKosei/apple-cross-action) 获得这样的 SDK。它为 macOS arm64 和 iOS arm64 构建一个使用 Foundation 的小程序，检查结果是对应平台的 Mach-O，并检查编译错误带有文件和行号。它不运行程序，也不签名。使用这个 action 即表示接受 [Apple Xcode 和 SDK 协议](https://www.apple.com/legal/sla/docs/xcode.pdf)。
 
 ## 限制
 

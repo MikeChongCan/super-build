@@ -10,6 +10,9 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/super-build-e2e.XXXXXX")
 trap 'rm -rf "${work:?}"' EXIT
 export SUPER_BUILD_CACHE_ROOT=$work/cache SUPER_BUILD_SLOTS_DIR=$work/slots SUPER_BUILD_AUTOCLEAN=false
 export SUPER_BUILD_SPM_BUILD_DIR=cache
+# apple-cross-action sets SDKROOT to the macOS SDK. SwiftPM then uses it for Package.swift too, which
+# runs on Linux, and cannot link it. The Swift SDKs have their own SDK paths.
+unset SDKROOT
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
 # field FILE NAME: the text value of the first NAME in the JSON in FILE.
