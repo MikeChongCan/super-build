@@ -528,3 +528,36 @@ func TestXtoolBuild(t *testing.T) {
 		t.Errorf("a compiler error: %+v", r)
 	}
 }
+
+func TestBuildCleansAfterDiskUsageGrows(t *testing.T) {
+	env := newEnv(t, "exit 0")
+	env.Settings.SPMBuildDir = config.SPMBuildDirCache
+	env.Settings.AutoClean = true
+	env.Settings.Limits.MaxTotalGB = 10
+	env.Self = filepath.Join(env.RepoRoot, "self")
+	log := env.Self + ".log"
+	write(t, env.Self, "#!/bin/sh\necho \"$*\" > \"$0.log\"\n")
+	if _, err := env.Store.Ensure(cache.DerivedData, "old", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := env.Store.Prune(cache.PruneOptions{
+		Force: true, Now: time.Now().Add(-15 * time.Minute), Limits: env.Settings.Limits,
+		Free: func(string) int64 { return 20 << 30 },
+	}); err != nil {
+		t.Fatal(err)
+	}
+	env.Free = func(string) int64 { return 9 << 30 }
+	if r := run(env, RunRequest{Action: "build", Package: "One"}); !r.OK {
+		t.Fatalf("%+v", r)
+	}
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); {
+		if data, _ := os.ReadFile(log); len(data) > 0 {
+			if string(data) != "cache clean --if-due\n" {
+				t.Fatalf("started %q", data)
+			}
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("no background cleanup after disk usage grew")
+}

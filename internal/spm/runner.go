@@ -155,8 +155,8 @@ func execute(ctx context.Context, env *xcode.Env, req RunRequest, progress io.Wr
 	res.Paths = &model.PathsInfo{RepoRoot: env.RepoRoot, ScratchPath: scratchPath}
 	if req.DryRun {
 		res.DryRun = &model.DryRunInfo{Command: argv}
-		if useCache && cleansNow(env) {
-			plan, err := env.Store.Prune(cache.PruneOptions{Limits: env.Settings.Limits, DryRun: true})
+		if useCache && env.CleansNow() {
+			plan, err := env.Store.Prune(env.PruneOptions(true))
 			if err != nil {
 				return err
 			}
@@ -208,10 +208,9 @@ func execute(ctx context.Context, env *xcode.Env, req RunRequest, progress io.Wr
 	defer cancel()
 
 	if useCache {
-		// After the build, so that both do not use the disk at the same time.
-		defer cleanLater(env, progress)
-		if cleansNow(env) {
-			rep, err := env.Store.Prune(cache.PruneOptions{Limits: env.Settings.Limits})
+		defer env.CleanLater(progress)
+		if env.CleansNow() {
+			rep, err := env.Store.Prune(env.PruneOptions(false))
 			if err != nil {
 				return err
 			}
@@ -324,19 +323,6 @@ func hasPathFlag(args []string) bool {
 		}
 	}
 	return false
-}
-
-func cleansNow(env *xcode.Env) bool {
-	return env.Settings.AutoClean && env.Store.LowDisk(env.Settings.Limits)
-}
-
-func cleanLater(env *xcode.Env, progress io.Writer) {
-	if !env.Settings.AutoClean || env.Self == "" || !env.Store.PruneDue(time.Now()) {
-		return
-	}
-	if err := proc.StartDetached(config.AbsoluteEnv(os.Environ()), env.Self, "cache", "clean", "--if-due"); err != nil {
-		fmt.Fprintf(progress, "super-build: the cleanup did not start: %v\n", err)
-	}
 }
 
 func contains(args []string, flag string) bool {

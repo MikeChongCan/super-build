@@ -15,6 +15,7 @@ import (
 	"github.com/MikeChongCan/super-build/internal/config"
 	"github.com/MikeChongCan/super-build/internal/model"
 	"github.com/MikeChongCan/super-build/internal/paths"
+	"github.com/MikeChongCan/super-build/internal/proc"
 	"github.com/MikeChongCan/super-build/internal/slots"
 )
 
@@ -28,6 +29,26 @@ type Env struct {
 	// Self is the super-build binary. It runs the cleanup in the background, and keeps the build slot
 	// when super-build is killed. Empty: neither of them.
 	Self string
+	Free func(string) int64 // Optional free-space reading for cache cleanup.
+}
+
+func (env *Env) PruneOptions(dryRun bool) cache.PruneOptions {
+	return cache.PruneOptions{Limits: env.Settings.Limits, Free: env.Free, DryRun: dryRun}
+}
+
+// CleansNow reserves blocking cleanup for builds that need space to start.
+func (env *Env) CleansNow() bool {
+	return env.Settings.AutoClean && env.Store.LowDisk(env.PruneOptions(false))
+}
+
+// CleanLater starts routine cleanup after the build so they do not compete for disk access.
+func (env *Env) CleanLater(progress io.Writer) {
+	if !env.Settings.AutoClean || env.Self == "" || !env.Store.PruneDue(env.PruneOptions(false)) {
+		return
+	}
+	if err := proc.StartDetached(config.AbsoluteEnv(os.Environ()), env.Self, "cache", "clean", "--if-due"); err != nil {
+		fmt.Fprintf(progress, "super-build: the cleanup did not start: %v\n", err)
+	}
 }
 
 // WarnSettings prints any user config warnings to progress.
