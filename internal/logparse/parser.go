@@ -43,6 +43,9 @@ const (
 
 var (
 	// file:line:col: error|fatal error|warning: message
+	// Colors and links for a terminal. The build system swiftbuild writes them to a pipe too.
+	reTerminal = regexp.MustCompile(`\x1b(?:\[[0-9;?]*[A-Za-z]|\][^\x07\x1b]*(?:\x07|\x1b\\))`)
+
 	reDiagCol = regexp.MustCompile(`^(.+?):(\d+):(\d+):\s*(fatal error|error|warning):\s*(.+)$`)
 	// file:line: error|fatal error|warning: message
 	reDiagNoCol = regexp.MustCompile(`^(.+?):(\d+):\s*(fatal error|error|warning):\s*(.+)$`)
@@ -210,7 +213,11 @@ func (p *Parser) ParseReader(r io.Reader) error {
 
 // FeedLine ingests one raw log line.
 func (p *Parser) FeedLine(raw string) {
-	line := strings.TrimRight(raw, "\r")
+	line := raw
+	if strings.Contains(raw, "\x1b") {
+		line = reTerminal.ReplaceAllString(raw, "")
+	}
+	line = strings.TrimRight(line, "\r")
 	p.pushTail(line)
 	trimmed := strings.TrimSpace(line)
 

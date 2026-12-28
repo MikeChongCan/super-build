@@ -308,3 +308,26 @@ func TestDiagnosticIsNotALinuxTest(t *testing.T) {
 		t.Errorf("%+v, %+v, %+v", r.Summary, r.FailingTests, r.Errors)
 	}
 }
+
+// Output of swift build in Swift 6.4, whose default build system writes colors and links to a pipe.
+func TestTerminalCodes(t *testing.T) {
+	p := New(Options{RepoRoot: "/r", TailLines: 5})
+	for _, line := range []string{
+		"/r/Sources/Demo.swift:1:28: \x1b[1;31merror: \x1b[1;39mcannot convert\x1b[0;0m",
+		"\x1b[0;36m1 |\x1b[0;0m public func two() -> Int { \x1b[4;39m\"x\"\x1b[0;0m }",
+		"/r/Sources/Demo.swift:2:25: \x1b[1;33mwarning: \x1b[1;39mnever used\x1b[0;0m [#\x1b]8;;https://example.com/no-usage\x1b\\NoUsage\x1b]8;;\x1b\\]",
+	} {
+		p.FeedLine(line)
+	}
+	r := &model.Result{}
+	p.ApplyToResult(r, 1)
+	if len(r.Errors) != 1 || r.Errors[0].File != "Sources/Demo.swift" || r.Errors[0].Line != 1 || r.Errors[0].Message != "cannot convert" {
+		t.Errorf("errors %+v", r.Errors)
+	}
+	if len(r.Warnings) != 1 || r.Warnings[0].Line != 2 || r.Warnings[0].Message != "never used [#NoUsage]" {
+		t.Errorf("warnings %+v", r.Warnings)
+	}
+	if strings.Contains(strings.Join(r.Tail, ""), "\x1b") {
+		t.Errorf("tail %q", r.Tail)
+	}
+}

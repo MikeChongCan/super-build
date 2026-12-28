@@ -15,6 +15,10 @@ All important changes are in this file. The format is [Keep a Changelog](https:/
 - `super-build xtool build` builds an iOS app from a Swift package with [xtool](https://xtool.sh), also without a Mac. The MCP tool is `xtool_build`. The new error code `tool_not_found` says that `swift` or `xtool` is missing.
 - `simulator_slim` in the result says which services are off. When simslim is not installed, `hints` and `doctor` ask to install it.
 
+### Fixed
+
+- Compiler errors and warnings of `spm build` and `spm test` with Swift 6.4 have their file and line again. Its default build system writes terminal colors to the log, and super-build did not read such lines.
+
 ## [0.10.0] - 2026-12-27
 
 ### Added
