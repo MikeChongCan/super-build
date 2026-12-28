@@ -177,6 +177,7 @@ xtool install PATH                           # put it on an iPhone; needs xtool 
 ```
 
 - **Set up xtool first:** [install it](https://xtool.sh) and run `xtool setup`. It needs Swift 6.4 and an `Xcode.xip` that you download from Apple. super-build does not install them. `xtool build` works on a Mac too.
+- **Command-line programs for macOS and iOS:** `super-build spm build -- --swift-sdk ID` uses a Swift SDK that you installed. CI builds one for each platform on Linux with [apple-cross-action](https://github.com/ShintoKosei/apple-cross-action). Its Swift SDKs need the extra settings in [`scripts/e2e-cross.sh`](scripts/e2e-cross.sh). CI does not start the programs. The action accepts the Xcode and Apple SDKs agreement for you, so read it first.
 - **Only Swift packages.** An `.xcodeproj` or `.xcworkspace` needs a Mac.
 - **No shared compilation cache.** Each worktree compiles on its own. The hit rates in this document are for `xcode` commands on a Mac.
 - **Folders:** the cache is in `~/.cache/super-build`, and the slots are in `~/.local/state/super-build/slots`. `XDG_CACHE_HOME` and `XDG_STATE_HOME` change them.

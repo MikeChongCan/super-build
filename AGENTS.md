@@ -14,7 +14,7 @@ go test -race ./internal/cache ./internal/mcpserver
 scripts/e2e.sh
 ```
 
-After a change that Linux can notice, also run `GOOS=linux go vet ./...`, and `go test ./...` and `scripts/e2e-linux.sh` on Linux with Swift. `XTOOL=1 scripts/e2e-linux.sh` also builds an iOS app and needs xtool with its SDK. `scripts/e2e-cross.sh` is for cross builds to macOS and iOS; it does not pass yet.
+After a change that Linux can notice, also run `GOOS=linux go vet ./...`, and `go test ./...` and `scripts/e2e-linux.sh` on Linux with Swift. `XTOOL=1 scripts/e2e-linux.sh` also builds an iOS app and needs xtool with its SDK. `scripts/e2e-cross.sh` tests cross builds to macOS and iOS. It needs apple-cross-action, so it runs in CI (`apple-cross.yml`).
 
 Also run `shellcheck install.sh scripts/*.sh` after a change of a script, and `actionlint` after a change of a workflow.
 
