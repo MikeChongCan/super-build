@@ -536,7 +536,8 @@ func TestBuildCleansInTheBackground(t *testing.T) {
 	f := newFixture(t, "exit 0")
 	log := filepath.Join(f.tmp, "self.log")
 	f.env.Self = filepath.Join(f.tmp, "self")
-	write(t, f.env.Self, "#!/bin/sh\nsleep 0.3\necho \"$PWD $SUPER_BUILD_CACHE_ROOT $*\" >>"+log+"\n")
+	// The rename makes the log appear with its content: a plain redirect creates an empty file first.
+	write(t, f.env.Self, "#!/bin/sh\nsleep 0.3\necho \"$PWD $SUPER_BUILD_CACHE_ROOT $*\" >"+log+".new && mv "+log+".new "+log+"\n")
 	started := func() string {
 		for deadline := time.Now().Add(5 * time.Second); !exists(log) && time.Now().Before(deadline); {
 			time.Sleep(10 * time.Millisecond)
